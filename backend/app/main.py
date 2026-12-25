@@ -1,3 +1,6 @@
+from contextlib import asynccontextmanager
+
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
@@ -13,8 +16,30 @@ from app.api.health import router as health_router
 from app.api.surveys import router as surveys_router
 from app.api.respondents import router as respondents_router
 from app.api.questionnaires import router as questionnaires_router
+from app.api.calls import router as calls_router
+from app.core.database import get_session_local
+from app.services.call_service import process_due_calls
 
-app = FastAPI(title="AI Survey Platform", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler = BackgroundScheduler(timezone="UTC")
+    scheduler.add_job(
+        process_due_calls,
+        "interval",
+        seconds=5,
+        args=[get_session_local()],
+        id="process_due_calls",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+
+app = FastAPI(title="AI Survey Platform", version="0.1.0", lifespan=lifespan)
 
 # CORS
 app.add_middleware(
@@ -35,3 +60,4 @@ app.include_router(health_router)
 app.include_router(surveys_router)
 app.include_router(respondents_router)
 app.include_router(questionnaires_router)
+app.include_router(calls_router)

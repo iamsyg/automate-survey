@@ -35,6 +35,9 @@ class Respondent(Base):
     group_memberships: Mapped[list["RespondentGroupMember"]] = relationship(
         back_populates="respondent", cascade="all, delete-orphan"
     )
+    call_sessions: Mapped[list["CallSession"]] = relationship(
+        back_populates="respondent", cascade="all, delete-orphan"
+    )
 
 
 class RespondentGroup(Base):
@@ -52,6 +55,9 @@ class RespondentGroup(Base):
 
     members: Mapped[list["RespondentGroupMember"]] = relationship(
         back_populates="group", cascade="all, delete-orphan"
+    )
+    call_sessions: Mapped[list["CallSession"]] = relationship(
+        back_populates="respondent_group", cascade="all, delete-orphan"
     )
 
 

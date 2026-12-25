@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { respondentService } from "../../services/respondentService";
 import type { Respondent, RespondentGroup, RespondentCreate } from "../../types/respondent";
 import RespondentForm from "../../components/RespondentForm";
+import CallHistory from "../../components/CallHistory";
 
 type Modal =
   | { type: "add_respondent" }
@@ -21,6 +22,7 @@ export default function SurveyRespondents() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal>(null);
+  const [historyRespondentId, setHistoryRespondentId] = useState<number | null>(null);
 
   // Group form state
   const [groupName, setGroupName] = useState("");
@@ -151,12 +153,14 @@ export default function SurveyRespondents() {
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {respondents.map((r) => (
-                  <tr key={r.id} className="hover:bg-gray-50">
+                  <Fragment key={r.id}>
+                  <tr className="hover:bg-gray-50">
                     <td className="px-4 py-2 font-medium">{r.full_name}</td>
                     <td className="px-4 py-2 text-gray-600">{r.phone_number}</td>
                     <td className="px-4 py-2 text-gray-600 uppercase text-xs">{r.preferred_language}</td>
                     <td className="px-4 py-2 capitalize text-gray-600 text-xs">{r.status.replace("_", " ")}</td>
                     <td className="px-4 py-2 text-right space-x-3">
+                      <button onClick={() => setHistoryRespondentId(historyRespondentId === r.id ? null : r.id)} className="text-xs text-blue-600 hover:text-blue-800">Call history</button>
                       <button
                         onClick={() => setModal({ type: "edit_respondent", respondent: r })}
                         className="text-xs text-gray-500 hover:text-blue-600"
@@ -167,6 +171,8 @@ export default function SurveyRespondents() {
                       >Delete</button>
                     </td>
                   </tr>
+                  {historyRespondentId === r.id && <tr><td colSpan={5} className="bg-gray-50 px-4 py-3"><CallHistory filters={{ respondent_id: r.id }} compact /></td></tr>}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
