@@ -1,8 +1,8 @@
-# CensusVoice — Implementation Decision Log
+# AI Survey Platform — Implementation Decision Log
 
 ## Purpose
 
-This file is the append-only record of decisions made while implementing CensusVoice.
+This file is the append-only record of decisions made while implementing AI Survey Platform.
 
 - `BUILD_PLAN.md` is the implementation specification.
 - `architecture.md` is the technical design reference.
@@ -15,7 +15,7 @@ The coding agent must append a new stage record after completing each stage. It 
 1. Record actual implementation choices, not merely planned choices.
 2. Include the reason for each material decision and alternatives considered.
 3. Record database migrations, API changes, frontend changes, dependencies, tests, and known limitations.
-4. If implementation requires changing an approved architectural decision, stop and ask the user before making the change.
+4. If implementation requires changing an approved architectural decision, stop and ask the user before making the change. Architectural changes require explicit user approval before implementation, not just before documenting them.
 5. A passing test suite does not equal user approval.
 6. Set approval to `Pending` after implementation.
 7. Only the user can change approval to `Approved` or `Rejected`.
@@ -37,7 +37,7 @@ The coding agent must append a new stage record after completing each stage. It 
 **Overall approval:** Pending
 
 ### Initial assumptions
-- The project is an MVP/prototype, not an official Census application.
+- The project is an MVP/prototype, not an official AI Survey Platform application.
 - Synthetic data is the default.
 - Browser-based voice is the first demonstrable voice path.
 - Twilio phone calling is conditional on provider availability and applicable requirements.
