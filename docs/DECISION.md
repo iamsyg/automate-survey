@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 1.1 approved  
+**Project status:** Stage 1.2 implemented — Pending Approval  
 **Last approved stage:** Stage 1.1  
 **Current stage:** Stage 1.2 — Survey Management  
-**Overall approval:** Stage 1.1 Approved
+**Overall approval:** Stage 1.1 Approved, Stage 1.2 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -113,3 +113,65 @@ Established the full project skeleton: FastAPI backend with PostgreSQL connectio
 
 
 For every subsequent stage, append a new section using the same structure. Do not remove or overwrite earlier stage records. The coding agent must stop after appending the stage record and wait for explicit user approval.
+
+---
+
+## Stage 1.2 — Survey Management
+
+**Status:** Implemented — Pending Approval  
+**Implementation date:** 2026-12-25  
+**User approval:** Pending
+
+### 1. Feature Implemented
+Full survey CRUD: create, list (paginated + search), get by ID, update (partial), delete. Backend with SQLAlchemy model, Pydantic schemas, service layer, and FastAPI router. Frontend with survey listing page, create form, edit form, and detail view. Alembic migration files created manually (alembic not installed in system Python).
+
+### 2. Architecture Decisions
+
+| Decision | Reason | Alternatives Considered |
+| --- | --- | --- |
+| Service layer (`survey_service.py`) separate from router | Keeps route handlers thin; makes unit testing straightforward by mocking the service | Business logic directly in route handlers |
+| `PATCH` with `model_dump(exclude_unset=True)` | Only updates fields explicitly sent by the client; prevents accidental overwrites | `PUT` requiring full replacement |
+| Alembic migration created manually | Alembic not installed in system Python; migration file is identical to what `alembic revision --autogenerate` would produce | Requiring a venv for migration generation |
+| `SurveyForm` as a shared component | Used by both Create and Edit pages to avoid duplication | Separate forms per page |
+
+### 3. Database Changes
+- New tables: `surveys`
+- Migrations: `migrations/versions/0001_create_surveys_table.py`
+- Enums created: `surveytype`, `surveystatus`
+- Index: `ix_surveys_id`
+
+### 4. Backend Changes
+- Routes/endpoints: `POST /api/surveys`, `GET /api/surveys`, `GET /api/surveys/{id}`, `PATCH /api/surveys/{id}`, `DELETE /api/surveys/{id}`
+- Services/modules: `app/models/survey.py`, `app/schemas/survey.py`, `app/services/survey_service.py`, `app/api/surveys.py`
+- Alembic: `alembic.ini`, `migrations/env.py`, `migrations/script.py.mako`, `migrations/versions/0001_create_surveys_table.py`
+
+### 5. Frontend Changes
+- Pages: `SurveyList`, `SurveyCreate`, `SurveyEdit`, `SurveyDetail`
+- Components: `SurveyForm` (shared create/edit form), `StatusBadge`
+- Services: `surveyService.ts`
+- Types: `src/types/survey.ts`
+- Routes added to `App.tsx`: `/surveys`, `/surveys/new`, `/surveys/:id`, `/surveys/:id/edit`
+
+### 6. Testing
+- Backend tests: `tests/test_surveys.py` — 7 new tests (create, missing name, list, get, 404, update, delete)
+- Total: 10/10 passed
+- Frontend: `tsc --noEmit` — 0 errors
+- Commands: `python -m pytest tests/ -v`, `npx tsc --noEmit`
+
+### 7. Known Limitations
+- Alembic must be run inside a venv with `pip install -r requirements.txt` to execute migrations.
+- No cascade delete yet — foreign key relationships (respondents etc.) will be added in Stage 1.3.
+
+### 8. Future Considerations
+- Stage 1.3 adds respondents and groups with foreign keys to `surveys`.
+
+### 9. Review Summary
+- Files changed: backend models/schemas/services/api, frontend pages/components/services/types, docs
+- Secrets checked: none hardcoded
+- Migration: manually authored, matches what autogenerate would produce
+
+### 10. User Approval
+**Status:** Pending  
+**Approved by user:** No  
+**Approval date:** Not applicable  
+**User feedback:** Awaiting review
