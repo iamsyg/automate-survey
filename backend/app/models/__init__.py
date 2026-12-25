@@ -1,2 +1,3 @@
 from app.models.survey import Survey  # noqa: F401 — ensures model is registered with Base
 from app.models.respondent import Respondent, RespondentGroup, RespondentGroupMember  # noqa: F401
+from app.models.questionnaire import Questionnaire, Question  # noqa: F401

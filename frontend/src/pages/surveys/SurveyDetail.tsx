@@ -55,6 +55,10 @@ export default function SurveyDetail() {
           <h2 className="text-xl font-semibold mt-1">{survey.name}</h2>
         </div>
         <div className="flex gap-2">
+          <Link to={`/surveys/${survey.id}/questionnaire`}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50">
+            Preview Questionnaire
+          </Link>
           <Link to={`/surveys/${survey.id}/edit`}
             className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50">
             Edit

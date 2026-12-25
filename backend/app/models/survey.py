@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 from sqlalchemy import String, Text, Enum as SAEnum, DateTime, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 
@@ -45,4 +45,8 @@ class Survey(Base):
         server_default=func.now(),
         onupdate=func.now(),
         nullable=False,
+    )
+
+    questionnaires: Mapped[list["Questionnaire"]] = relationship(
+        back_populates="survey", cascade="all, delete-orphan"
     )

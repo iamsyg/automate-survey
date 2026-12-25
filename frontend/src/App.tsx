@@ -6,6 +6,7 @@ import SurveyList from "./pages/surveys/SurveyList";
 import SurveyCreate from "./pages/surveys/SurveyCreate";
 import SurveyEdit from "./pages/surveys/SurveyEdit";
 import SurveyDetail from "./pages/surveys/SurveyDetail";
+import QuestionnairePreview from "./pages/surveys/QuestionnairePreview";
 
 export default function App() {
   return (
@@ -17,6 +18,7 @@ export default function App() {
         <Route path="/surveys" element={<SurveyList />} />
         <Route path="/surveys/new" element={<SurveyCreate />} />
         <Route path="/surveys/:id" element={<SurveyDetail />} />
+        <Route path="/surveys/:id/questionnaire" element={<QuestionnairePreview />} />
         <Route path="/surveys/:id/edit" element={<SurveyEdit />} />
 
         {/* Future stages */}

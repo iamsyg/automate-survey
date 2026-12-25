@@ -6,11 +6,14 @@ from fastapi import HTTPException, status
 
 from app.models.survey import Survey
 from app.schemas.survey import SurveyCreate, SurveyUpdate
+from app.services.questionnaire_service import add_default_questionnaire
 
 
 def create_survey(db: Session, data: SurveyCreate) -> Survey:
     survey = Survey(**data.model_dump())
     db.add(survey)
+    db.flush()
+    add_default_questionnaire(db, survey)
     db.commit()
     db.refresh(survey)
     return survey

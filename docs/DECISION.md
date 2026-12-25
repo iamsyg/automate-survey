@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 1.3 implemented — Pending Approval  
-**Last approved stage:** Stage 1.2  
-**Current stage:** Stage 1.3 — Respondent and Group Management  
-**Overall approval:** Stages 1.1 and 1.2 Approved, Stage 1.3 Pending
+**Project status:** Stage 2.1 implemented — Pending Approval
+**Last approved stage:** Stage 1.3
+**Current stage:** Stage 2.1 — Survey Questionnaire Management
+**Overall approval:** Stages 1.1–1.3 Approved, Stage 2.1 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -133,3 +133,64 @@ For every subsequent stage, append a new section using the same structure. Do no
 
 ### Approval
 - User approval: Pending
+
+## User Approval Update — Stages 1.1–1.3
+
+**Approval:** Approved by user
+**Approval date:** 2026-12-25
+
+The user explicitly approved all completed stages through Stage 1.3. This update supersedes earlier pending and conflicting approval values for those stages.
+
+## Stage 2.1 — Survey Questionnaire Management
+
+**Status:** Implemented — Pending Approval
+**Implementation date:** 2026-12-25
+**User approval:** Pending
+
+### Feature Implemented
+- Added a questionnaire and ordered questions for each survey.
+- Added a fixed general-purpose demo questionnaire with survey-level and respondent-level questions.
+- Added read-only APIs to retrieve a survey questionnaire or a questionnaire by ID.
+- Added a questionnaire preview page with response types and validation rules.
+
+### Architecture Decisions
+- A default demo questionnaire is attached when a survey is created. Existing surveys receive one in the Stage 2.1 migration.
+- Question definitions remain fixed in backend configuration. This stage does not add a questionnaire builder or question write API.
+- Question keys and display order are unique within a questionnaire.
+
+### Deviations from Approved Plan
+- The plan listed retrieval APIs and fixed demo questionnaires but did not specify how default records are created. The default questionnaire is attached during survey creation and existing surveys are backfilled by migration.
+
+### Database Changes
+- Added `questionnaires` and `questions` tables.
+- Added response-type and applicability PostgreSQL enums.
+- Added foreign keys, ordering constraints, indexes, and default questionnaire rows for existing surveys.
+- Migration: `backend/migrations/versions/0003_questionnaire_tables.py`.
+
+### API Changes
+- Added `GET /api/surveys/{survey_id}/questionnaire`.
+- Added `GET /api/questionnaires/{questionnaire_id}`.
+
+### Frontend Changes
+- Added `QuestionnairePreview` at `/surveys/:id/questionnaire`.
+- Added a preview link to the survey detail page.
+
+### Dependencies Added
+- None.
+
+### Testing
+- Automated tests were not run.
+- Docker startup applied revision `0003_questionnaire` and Uvicorn started successfully.
+- API retrieval and questionnaire validation checks remain pending.
+
+### Known Limitations
+- The demo question set is fixed in backend configuration; operators cannot edit questions in the UI.
+- The survey-level questionnaire endpoint returns the first questionnaire associated with the survey.
+
+### Workflow Documentation
+- File: `docs/stage_workflow_2.1.md`
+- Status: Created
+
+### Approval
+- User approval: Pending
+- Date: Pending
