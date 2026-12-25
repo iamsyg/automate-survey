@@ -47,7 +47,7 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Stage 1.1 — Project Setup and Application Foundation
 
-**Status:** Implemented — Pending Approval  
+**Status:** Implemented — Pending Approval
 **Implementation date:** 2026-12-25  
 **User approval:** Pending
 
@@ -113,3 +113,23 @@ Established the full project skeleton: FastAPI backend with PostgreSQL connectio
 
 
 For every subsequent stage, append a new section using the same structure. Do not remove or overwrite earlier stage records. The coding agent must stop after appending the stage record and wait for explicit user approval.
+
+## Stage 1.1 — Docker Development Environment Update
+
+**Status:** Implemented — Pending Approval  
+**User clarification:** Stage 1.1 is implemented and has not yet been approved. This clarification supersedes the earlier `Approved` value in the Stage 1.1 approval subsection above.
+
+### Implementation Update
+- Added Dockerfiles for the backend and frontend.
+- Expanded Docker Compose to run PostgreSQL, FastAPI, and Vite together.
+- Pinned the container runtime versions to Python 3.13.5, Node 22.17.1, and PostgreSQL 16.16.
+- Updated `psycopg2-binary` to 2.9.12 so the requirements install in the Python 3.13.5 Windows environment.
+- Updated the README with the single-command startup instructions.
+
+### Verification
+- `docker compose config` completed successfully.
+- Installed `backend/requirements.txt` successfully into `backend/.venv` running Python 3.13.5.
+- No application tests were run as part of this update.
+
+### Approval
+- User approval: Pending
