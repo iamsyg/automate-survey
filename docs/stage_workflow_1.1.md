@@ -4,6 +4,17 @@
 
 ---
 
+### Full Stack — Docker Compose
+
+1. Run `docker compose up --build` from the project root.
+2. Compose builds the backend with Python 3.13.5 and the frontend with Node 22.17.1.
+3. Compose starts PostgreSQL 16.16 and waits for its health check to pass.
+4. Compose starts FastAPI with `DATABASE_URL` pointed at the `db` service.
+5. Compose starts Vite with `VITE_API_BASE_URL` set to `http://localhost:8000`.
+6. Open the frontend at `http://localhost:5173`.
+
+---
+
 ### Backend Health Check
 
 **API:** `GET /api/health`

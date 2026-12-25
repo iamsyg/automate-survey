@@ -2,82 +2,48 @@
 
 An AI-powered, multilingual voice survey platform.
 
----
+## Run the full stack with Docker
 
-## Local Development
-
-### Prerequisites
-
-- Docker Desktop
-- Python 3.11+
-- Node.js 20+
-
----
-
-### 1. Start PostgreSQL
+Install Docker Desktop, then run this from the project root:
 
 ```bash
-docker compose up -d
+docker compose up --build
 ```
 
----
+This starts PostgreSQL, the FastAPI backend, and the Vite frontend together.
 
-### 2. Backend
+- Frontend: http://localhost:5173
+- Backend: http://localhost:8000
+- Database-backed health check: http://localhost:8000/api/health
+
+Press `Ctrl+C` to stop the services. To remove the containers while preserving
+the database volume, run:
 
 ```bash
-cd backend
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS/Linux
-source .venv/bin/activate
-
-pip install -r requirements.txt
-
-cp .env.example .env
-# Edit .env if needed
-
-uvicorn app.main:app --reload
+docker compose down
 ```
 
-Backend runs at: http://localhost:8000
-Health check: http://localhost:8000/api/health
+To also delete the database data, run `docker compose down -v`.
 
----
-
-### 3. Frontend
+View combined service logs with:
 
 ```bash
-cd frontend
-npm install
-cp .env.example .env
-npm run dev
+docker compose logs -f
 ```
 
-Frontend runs at: http://localhost:5173
+The Docker base images and Python requirements are pinned so collaborators use
+the same runtime versions. The source directories are mounted into the app
+containers, so backend and frontend code changes reload during development.
 
----
-
-### 4. Run Backend Tests
+## Run backend tests locally
 
 ```bash
 cd backend
 pytest tests/
 ```
 
----
+## Environment variables
 
-## Environment Variables
-
-### Backend (`backend/.env`)
-
-| Variable         | Description                        | Default                                                   |
-|------------------|------------------------------------|-----------------------------------------------------------|
-| DATABASE_URL     | PostgreSQL connection string       | postgresql://survey_user:survey_pass@localhost:5432/survey_db |
-| FRONTEND_ORIGIN  | Allowed CORS origin                | http://localhost:5173                                     |
-
-### Frontend (`frontend/.env`)
-
-| Variable            | Description          | Default                  |
-|---------------------|----------------------|--------------------------|
-| VITE_API_BASE_URL   | Backend API base URL | http://localhost:8000    |
+Compose supplies the connection and API URLs for the full-stack setup. For
+running services outside Docker, the examples are in `backend/.env.example` and
+`frontend/.env.example`.

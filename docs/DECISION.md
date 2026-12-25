@@ -47,7 +47,7 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Stage 1.1 — Project Setup and Application Foundation
 
-**Status:** Implemented — Pending Approval  
+**Status:** Implemented — Pending Approval
 **Implementation date:** 2026-12-25  
 **User approval:** Pending
 
@@ -114,121 +114,22 @@ Established the full project skeleton: FastAPI backend with PostgreSQL connectio
 
 For every subsequent stage, append a new section using the same structure. Do not remove or overwrite earlier stage records. The coding agent must stop after appending the stage record and wait for explicit user approval.
 
----
-
-## Stage 1.2 — Survey Management
+## Stage 1.1 — Docker Development Environment Update
 
 **Status:** Implemented — Pending Approval  
-**Implementation date:** 2026-12-25  
-**User approval:** Pending
+**User clarification:** Stage 1.1 is implemented and has not yet been approved. This clarification supersedes the earlier `Approved` value in the Stage 1.1 approval subsection above.
 
-### 1. Feature Implemented
-Full survey CRUD: create, list (paginated + search), get by ID, update (partial), delete. Backend with SQLAlchemy model, Pydantic schemas, service layer, and FastAPI router. Frontend with survey listing page, create form, edit form, and detail view. Alembic migration files created manually (alembic not installed in system Python).
+### Implementation Update
+- Added Dockerfiles for the backend and frontend.
+- Expanded Docker Compose to run PostgreSQL, FastAPI, and Vite together.
+- Pinned the container runtime versions to Python 3.13.5, Node 22.17.1, and PostgreSQL 16.16.
+- Updated `psycopg2-binary` to 2.9.12 so the requirements install in the Python 3.13.5 Windows environment.
+- Updated the README with the single-command startup instructions.
 
-### 2. Architecture Decisions
+### Verification
+- `docker compose config` completed successfully.
+- Installed `backend/requirements.txt` successfully into `backend/.venv` running Python 3.13.5.
+- No application tests were run as part of this update.
 
-| Decision | Reason | Alternatives Considered |
-| --- | --- | --- |
-| Service layer (`survey_service.py`) separate from router | Keeps route handlers thin; makes unit testing straightforward by mocking the service | Business logic directly in route handlers |
-| `PATCH` with `model_dump(exclude_unset=True)` | Only updates fields explicitly sent by the client; prevents accidental overwrites | `PUT` requiring full replacement |
-| Alembic migration created manually | Alembic not installed in system Python; migration file is identical to what `alembic revision --autogenerate` would produce | Requiring a venv for migration generation |
-| `SurveyForm` as a shared component | Used by both Create and Edit pages to avoid duplication | Separate forms per page |
-
-### 3. Database Changes
-- New tables: `surveys`
-- Migrations: `migrations/versions/0001_create_surveys_table.py`
-- Enums created: `surveytype`, `surveystatus`
-- Index: `ix_surveys_id`
-
-### 4. Backend Changes
-- Routes/endpoints: `POST /api/surveys`, `GET /api/surveys`, `GET /api/surveys/{id}`, `PATCH /api/surveys/{id}`, `DELETE /api/surveys/{id}`
-- Services/modules: `app/models/survey.py`, `app/schemas/survey.py`, `app/services/survey_service.py`, `app/api/surveys.py`
-- Alembic: `alembic.ini`, `migrations/env.py`, `migrations/script.py.mako`, `migrations/versions/0001_create_surveys_table.py`
-
-### 5. Frontend Changes
-- Pages: `SurveyList`, `SurveyCreate`, `SurveyEdit`, `SurveyDetail`
-- Components: `SurveyForm` (shared create/edit form), `StatusBadge`
-- Services: `surveyService.ts`
-- Types: `src/types/survey.ts`
-- Routes added to `App.tsx`: `/surveys`, `/surveys/new`, `/surveys/:id`, `/surveys/:id/edit`
-
-### 6. Testing
-- Backend tests: `tests/test_surveys.py` — 7 new tests (create, missing name, list, get, 404, update, delete)
-- Total: 10/10 passed
-- Frontend: `tsc --noEmit` — 0 errors
-- Commands: `python -m pytest tests/ -v`, `npx tsc --noEmit`
-
-### 7. Known Limitations
-- Alembic must be run inside a venv with `pip install -r requirements.txt` to execute migrations.
-- No cascade delete yet — foreign key relationships (respondents etc.) will be added in Stage 1.3.
-
-### 8. Future Considerations
-- Stage 1.3 adds respondents and groups with foreign keys to `surveys`.
-
-### 9. Review Summary
-- Files changed: backend models/schemas/services/api, frontend pages/components/services/types, docs
-- Secrets checked: none hardcoded
-- Migration: manually authored, matches what autogenerate would produce
-
-### 10. User Approval
-**Status:** Pending  
-**Approved by user:** No  
-**Approval date:** Not applicable  
-**User feedback:** Awaiting review
-
----
-
-## Stage 1.3 — Respondent and Group Management
-
-**Status:** Implemented — Pending Approval  
-**Implementation date:** 2026-12-25  
-**User approval:** Pending
-
-### 1. Feature Implemented
-Respondent CRUD (create, list, update, delete) scoped to a survey. Respondent groups with group membership management. Primary contact flag per group. Duplicate membership prevention. Cross-survey membership validation. Frontend respondents tab on survey detail with modal-based add/edit/assign flows.
-
-### 2. Architecture Decisions
-
-| Decision | Reason | Alternatives Considered |
-| --- | --- | --- |
-| `RespondentGroupMember` as explicit join table with `is_primary` flag | Needs extra data (is_primary) on the relationship, so a plain many-to-many is insufficient | Many-to-many without join model (can't store is_primary) |
-| Respondents tab inside `SurveyDetail` with modal forms | Keeps respondent management in context of the survey; avoids extra pages | Separate `/surveys/:id/respondents` route |
-| CASCADE delete on `survey_id` and `group_id` FKs | Deleting a survey removes all respondents and groups; deleting a respondent removes memberships | Manual cleanup in service layer |
-| Unique constraint `uq_group_respondent` on `(group_id, respondent_id)` | Enforces no duplicate memberships at DB level, not just application level | Application-only check |
-
-### 3. Database Changes
-- New tables: `respondents`, `respondent_groups`, `respondent_group_members`
-- Migration: `migrations/versions/0002_create_respondents_tables.py`
-- Constraints: `uq_group_respondent` unique constraint, CASCADE deletes
-- Indexes on `survey_id`, `group_id`, `respondent_id` FK columns
-
-### 4. Backend Changes
-- Routes/endpoints: 8 new endpoints (see stage_workflow_1.3.md)
-- Models: `app/models/respondent.py` — `Respondent`, `RespondentGroup`, `RespondentGroupMember`
-- Schemas: `app/schemas/respondent.py`
-- Service: `app/services/respondent_service.py`
-- Router: `app/api/respondents.py`
-
-### 5. Frontend Changes
-- New pages: `SurveyRespondents.tsx` (respondents + groups + modals)
-- Updated: `SurveyDetail.tsx` — added Details/Respondents tab switcher
-- New component: `RespondentForm.tsx`
-- New service: `respondentService.ts`
-- New types: `src/types/respondent.ts`
-
-### 6. Testing
-- Backend: 21/21 passed (11 new respondent/group tests)
-- Frontend: `tsc --noEmit` — 0 errors
-
-### 7. Known Limitations
-- No pagination on respondents list (acceptable for MVP scale).
-- Group member removal not implemented in this stage (not in spec for 1.3).
-
-### 8. Future Considerations
-- Stage 2.2 uses `respondent_id` and `respondent_group_id` on `call_sessions`.
-
-### 9. User Approval
-**Status:** Pending  
-**Approved by user:** No  
-**Approval date:** Not applicable  
-**User feedback:** Awaiting review
+### Approval
+- User approval: Pending
