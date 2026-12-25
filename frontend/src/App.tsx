@@ -2,13 +2,24 @@ import { Routes, Route } from "react-router-dom";
 import AppLayout from "./layouts/AppLayout";
 import Dashboard from "./pages/Dashboard";
 import Placeholder from "./pages/Placeholder";
+import SurveyList from "./pages/surveys/SurveyList";
+import SurveyCreate from "./pages/surveys/SurveyCreate";
+import SurveyEdit from "./pages/surveys/SurveyEdit";
+import SurveyDetail from "./pages/surveys/SurveyDetail";
 
 export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<Dashboard />} />
-        <Route path="/surveys" element={<Placeholder />} />
+
+        {/* Survey routes */}
+        <Route path="/surveys" element={<SurveyList />} />
+        <Route path="/surveys/new" element={<SurveyCreate />} />
+        <Route path="/surveys/:id" element={<SurveyDetail />} />
+        <Route path="/surveys/:id/edit" element={<SurveyEdit />} />
+
+        {/* Future stages */}
         <Route path="/respondents" element={<Placeholder />} />
         <Route path="/calls" element={<Placeholder />} />
         <Route path="/review" element={<Placeholder />} />

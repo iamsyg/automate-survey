@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 1.1 approved  
-**Last approved stage:** Stage 1.1  
-**Current stage:** Stage 1.2 — Survey Management  
-**Overall approval:** Stage 1.1 Approved
+**Project status:** Stage 1.3 implemented — Pending Approval  
+**Last approved stage:** Stage 1.2  
+**Current stage:** Stage 1.3 — Respondent and Group Management  
+**Overall approval:** Stages 1.1 and 1.2 Approved, Stage 1.3 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
