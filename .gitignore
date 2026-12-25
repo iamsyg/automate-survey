@@ -28,8 +28,5 @@ dist/
 .DS_Store
 Thumbs.db
 
-# Alembic
-backend/migrations/versions/*.py
-
 # Logs
 *.log

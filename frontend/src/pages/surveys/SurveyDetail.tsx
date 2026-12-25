@@ -13,6 +13,7 @@ export default function SurveyDetail() {
   const [survey, setSurvey] = useState<Survey | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("details");
 
   useEffect(() => {
@@ -27,8 +28,13 @@ export default function SurveyDetail() {
   async function handleDelete() {
     if (!survey) return;
     if (!confirm(`Delete "${survey.name}"? This cannot be undone.`)) return;
-    await surveyService.delete(survey.id);
-    navigate("/surveys");
+    setActionError(null);
+    try {
+      await surveyService.delete(survey.id);
+      navigate("/surveys");
+    } catch {
+      setActionError("Failed to delete survey. Please try again.");
+    }
   }
 
   if (loading) return <p className="text-sm text-gray-400">Loading…</p>;
@@ -37,6 +43,11 @@ export default function SurveyDetail() {
 
   return (
     <div className="max-w-3xl">
+      {actionError && (
+        <p role="alert" className="mb-4 text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+          {actionError}
+        </p>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
         <div>

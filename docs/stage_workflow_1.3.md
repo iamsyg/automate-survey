@@ -97,3 +97,14 @@
 
 1. Returns `GroupResponse` including nested `members` with full respondent details.
 2. Frontend displays each member with a "Primary" badge if applicable.
+
+---
+
+### Database Migrations
+
+**Files:** `migrations/versions/0001_create_surveys_table.py`, `migrations/versions/0002_create_respondents_and_groups.py`
+
+1. Docker Compose waits for PostgreSQL to pass its health check.
+2. The backend container runs `alembic upgrade head` before starting Uvicorn.
+3. Alembic applies the surveys migration, then the respondents and groups migration.
+4. The API starts after both revisions are applied successfully.

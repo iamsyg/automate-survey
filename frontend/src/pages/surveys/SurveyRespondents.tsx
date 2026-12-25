@@ -19,6 +19,7 @@ export default function SurveyRespondents() {
   const [groups, setGroups] = useState<RespondentGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [modal, setModal] = useState<Modal>(null);
 
   // Group form state
@@ -61,8 +62,13 @@ export default function SurveyRespondents() {
 
   async function handleDeleteRespondent(id: number) {
     if (!confirm("Delete this respondent?")) return;
-    await respondentService.delete(id);
-    load();
+    setActionError(null);
+    try {
+      await respondentService.delete(id);
+      load();
+    } catch {
+      setActionError("Failed to delete respondent. Please try again.");
+    }
   }
 
   async function handleAddGroup(e: React.FormEvent) {
@@ -112,6 +118,11 @@ export default function SurveyRespondents() {
 
   return (
     <div className="mt-8 space-y-8">
+      {actionError && (
+        <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+          {actionError}
+        </p>
+      )}
       {/* ── Respondents ── */}
       <section>
         <div className="flex items-center justify-between mb-3">

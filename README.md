@@ -10,7 +10,10 @@ Install Docker Desktop, then run this from the project root:
 docker compose up --build
 ```
 
-This starts PostgreSQL, the FastAPI backend, and the Vite frontend together.
+This starts PostgreSQL, runs the tracked Alembic migrations, and then starts the
+FastAPI backend and Vite frontend. All published ports bind to `127.0.0.1`, so
+the development services are only reachable from this computer. The API has no
+authentication and is intended for local development only.
 
 - Frontend: http://localhost:5173
 - Backend: http://localhost:8000
@@ -31,14 +34,25 @@ View combined service logs with:
 docker compose logs -f
 ```
 
-The Docker base images and Python requirements are pinned so collaborators use
-the same runtime versions. The source directories are mounted into the app
-containers, so backend and frontend code changes reload during development.
+The Docker base images and Python dependency lockfile are pinned so
+collaborators use the same runtime and dependency versions. The source
+directories are mounted into the app containers, so backend and frontend code
+changes reload during development.
+
+The backend lockfile is generated from `backend/requirements.txt` using uv.
+To regenerate it after changing direct dependencies, install uv 0.8.23 and run
+these commands from `backend/`:
+
+```bash
+python -m pip install uv==0.8.23
+python -m uv pip compile --universal --generate-hashes --python-version 3.13 --output-file requirements.lock requirements.txt
+```
 
 ## Run backend tests locally
 
 ```bash
 cd backend
+python -m pip install --require-hashes -r requirements.lock
 pytest tests/
 ```
 
