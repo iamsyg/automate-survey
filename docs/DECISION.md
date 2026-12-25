@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 2.1 implemented — Pending Approval
+**Project status:** Stage 2.2 implemented — Pending Approval
 **Last approved stage:** Stage 1.3
-**Current stage:** Stage 2.1 — Survey Questionnaire Management
-**Overall approval:** Stages 1.1–1.3 Approved, Stage 2.1 Pending
+**Current stage:** Stage 2.2 — Call Scheduling and Call History
+**Overall approval:** Stages 1.1–1.3 Approved, Stages 2.1–2.2 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -189,6 +189,65 @@ The user explicitly approved all completed stages through Stage 1.3. This update
 
 ### Workflow Documentation
 - File: `docs/stage_workflow_2.1.md`
+- Status: Created
+
+### Approval
+- User approval: Pending
+- Date: Pending
+
+## Stage 2.2 — Call Scheduling and Call History
+
+**Status:** Implemented — Pending Approval
+**Implementation date:** 2026-12-26
+**User approval:** Pending
+
+### Feature Implemented
+- Added call scheduling for one respondent or one respondent group.
+- Added survey and follow-up call types, call statuses, scheduled time, provider tracking, start/completion timestamps, and failure reason.
+- Added APIs to create, list, retrieve, and cancel calls. List calls can be filtered by survey, respondent, or group.
+- Added an APScheduler background job that checks for due calls every five seconds.
+- Added a mock provider that generates provider IDs and completes due calls without placing a real phone call.
+- Added a Calls page with scheduling and call history. Added call history to survey details and expandable history for each respondent.
+
+### Architecture Decisions
+- A call targets exactly one respondent or one respondent group. A database check constraint enforces the choice.
+- The backend claims due sessions by locking scheduled rows and changing their status to `initiated` before calling the provider. This prevents repeated scheduler ticks from initiating the same row.
+- The mock provider completes a call immediately. Real call initiation remains for a later provider integration stage.
+- Call type is `survey` or `follow_up`; target scope is represented by the respondent or group foreign key.
+
+### Deviations from Approved Plan
+- The plan did not define call type values. This implementation uses `survey` and `follow_up` to distinguish the purpose of an outbound call.
+- The mock provider simulates a completed call immediately because there is no real telephony connection in this stage.
+
+### Database Changes
+- Added the `call_sessions` table, PostgreSQL enums, due-call index, target constraint, and cascading foreign keys.
+- Migration: `backend/migrations/versions/0004_call_sessions.py`.
+
+### API Changes
+- Added `POST /api/calls`.
+- Added `GET /api/calls` with optional `survey_id`, `respondent_id`, and `respondent_group_id` filters.
+- Added `GET /api/calls/{call_id}`.
+- Added `POST /api/calls/{call_id}/cancel`.
+- Scheduling validates that the selected target belongs to the selected survey. Only scheduled calls can be cancelled.
+
+### Frontend Changes
+- Replaced the Calls placeholder with the scheduling form and history list.
+- Added reusable call history to survey details and the respondent list.
+- Added cancellation controls for scheduled calls.
+
+### Dependencies Added
+- Added `APScheduler==3.11.4` and pinned transitive dependency `tzlocal==5.4.5` in the requirements and hash-locked dependency file.
+
+### Testing
+- Automated tests were not run.
+- Build and migration checks remain pending.
+
+### Known Limitations
+- Mock calls do not contact respondents and transition to completed immediately when due.
+- This in-process scheduler is intended for the current single-backend-container setup. Running multiple backend replicas requires a shared scheduler or distributed job-claim strategy.
+
+### Workflow Documentation
+- File: `docs/stage_workflow_2.2.md`
 - Status: Created
 
 ### Approval

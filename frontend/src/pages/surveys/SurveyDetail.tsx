@@ -4,6 +4,7 @@ import { surveyService } from "../../services/surveyService";
 import type { Survey } from "../../types/survey";
 import StatusBadge from "../../components/StatusBadge";
 import SurveyRespondents from "./SurveyRespondents";
+import CallHistory from "../../components/CallHistory";
 
 type Tab = "details" | "respondents";
 
@@ -95,6 +96,7 @@ export default function SurveyDetail() {
           </Row>
           <Row label="Created">{new Date(survey.created_at).toLocaleString()}</Row>
           <Row label="Last Updated">{new Date(survey.updated_at).toLocaleString()}</Row>
+          <div className="p-4"><h3 className="mb-3 text-sm font-semibold text-gray-700">Call history</h3><CallHistory filters={{ survey_id: survey.id }} compact /></div>
         </div>
       )}
 

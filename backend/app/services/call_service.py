@@ -1,0 +1,121 @@
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.call import CallSession, CallStatus
+from app.models.respondent import Respondent, RespondentGroup
+from app.models.survey import Survey
+from app.schemas.call import CallCreate
+from app.services.call_provider import get_call_provider
+
+
+def _get_call_or_404(db: Session, call_id: int) -> CallSession:
+    call = db.get(CallSession, call_id)
+    if call is None:
+        raise HTTPException(status_code=404, detail=f"Call {call_id} not found")
+    return call
+
+
+def create_call(db: Session, data: CallCreate) -> CallSession:
+    survey = db.get(Survey, data.survey_id)
+    if survey is None:
+        raise HTTPException(status_code=404, detail=f"Survey {data.survey_id} not found")
+
+    if data.respondent_id is not None:
+        respondent = db.get(Respondent, data.respondent_id)
+        if respondent is None or respondent.survey_id != data.survey_id:
+            raise HTTPException(
+                status_code=422,
+                detail="The selected respondent must belong to the selected survey.",
+            )
+
+    if data.respondent_group_id is not None:
+        group = db.get(RespondentGroup, data.respondent_group_id)
+        if group is None or group.survey_id != data.survey_id:
+            raise HTTPException(
+                status_code=422,
+                detail="The selected group must belong to the selected survey.",
+            )
+
+    call = CallSession(
+        **data.model_dump(), status=CallStatus.scheduled, provider="mock"
+    )
+    db.add(call)
+    db.commit()
+    db.refresh(call)
+    return call
+
+
+def list_calls(
+    db: Session,
+    survey_id: int | None = None,
+    respondent_id: int | None = None,
+    respondent_group_id: int | None = None,
+) -> list[CallSession]:
+    query = select(CallSession)
+    if survey_id is not None:
+        query = query.where(CallSession.survey_id == survey_id)
+    if respondent_id is not None:
+        query = query.where(CallSession.respondent_id == respondent_id)
+    if respondent_group_id is not None:
+        query = query.where(CallSession.respondent_group_id == respondent_group_id)
+    return db.execute(query.order_by(CallSession.scheduled_at.desc())).scalars().all()
+
+
+def get_call(db: Session, call_id: int) -> CallSession:
+    return _get_call_or_404(db, call_id)
+
+
+def cancel_call(db: Session, call_id: int) -> CallSession:
+    call = _get_call_or_404(db, call_id)
+    if call.status != CallStatus.scheduled:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only scheduled calls can be cancelled.",
+        )
+    call.status = CallStatus.cancelled
+    db.commit()
+    db.refresh(call)
+    return call
+
+
+def process_due_calls(session_factory) -> int:
+    """Atomically claim due rows, then dispatch each claimed call once."""
+    claimed: list[CallSession] = []
+    with session_factory() as db:
+        due_calls = db.execute(
+            select(CallSession)
+            .where(
+                CallSession.status == CallStatus.scheduled,
+                CallSession.scheduled_at <= datetime.now(timezone.utc),
+            )
+            .order_by(CallSession.scheduled_at, CallSession.id)
+            .limit(50)
+            .with_for_update(skip_locked=True)
+        ).scalars().all()
+        for call in due_calls:
+            call.status = CallStatus.initiated
+            call.started_at = datetime.now(timezone.utc)
+            claimed.append(call)
+        db.commit()
+        claimed_ids = [call.id for call in claimed]
+
+    provider = get_call_provider()
+    for call_id in claimed_ids:
+        with session_factory() as db:
+            call = db.get(CallSession, call_id)
+            if call is None or call.status != CallStatus.initiated:
+                continue
+            try:
+                call.provider_call_id = provider.initiate(call.id)
+                # The mock provider represents a successful call without placing a real call.
+                call.status = CallStatus.completed
+                call.completed_at = datetime.now(timezone.utc)
+            except Exception as exc:
+                call.status = CallStatus.failed
+                call.failure_reason = str(exc)[:2000]
+                call.completed_at = datetime.now(timezone.utc)
+            db.commit()
+    return len(claimed_ids)
