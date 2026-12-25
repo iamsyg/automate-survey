@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Not started  
-**Last approved stage:** None  
-**Current stage:** Stage 1.1 — Project Setup and Application Foundation  
-**Overall approval:** Pending
+**Project status:** Stage 1.1 approved  
+**Last approved stage:** Stage 1.1  
+**Current stage:** Stage 1.2 — Survey Management  
+**Overall approval:** Stage 1.1 Approved
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -47,61 +47,65 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Stage 1.1 — Project Setup and Application Foundation
 
-**Status:** Not implemented  
-**Implementation date:** Not started  
+**Status:** Implemented — Pending Approval  
+**Implementation date:** 2026-12-25  
 **User approval:** Pending
 
 ### 1. Feature Implemented
-_To be completed by the coding agent after implementation._
+Established the full project skeleton: FastAPI backend with PostgreSQL connection (lazy engine init), health-check endpoint, CORS, and consistent error handling. React + Vite + TypeScript frontend with Tailwind CSS v4, React Router, Axios, app layout with sidebar navigation, and a dashboard that pings the health endpoint. Docker Compose for PostgreSQL. `.env.example` files for both backend and frontend. README with local dev instructions.
 
 ### 2. Architecture Decisions
 
-| Decision                        | Reason | Alternatives Considered |
-| ------------------------------- | ------ | ----------------------- |
-| _Record actual decisions here._ |        |                         |
+| Decision | Reason | Alternatives Considered |
+| --- | --- | --- |
+| Lazy SQLAlchemy engine initialisation (created on first request, not at import time) | Allows tests and app startup without a live DB connection; avoids import-time psycopg2 errors | Eagerly create engine at module level (breaks tests without a real DB) |
+| Tailwind CSS v4 via `@tailwindcss/vite` plugin | v4 uses a single `@import "tailwindcss"` directive, no config file needed | Tailwind v3 with PostCSS config |
+| Pydantic `model_config = ConfigDict(env_file=".env")` | `class Config` inner class is deprecated in Pydantic v2 | Inner `Config` class (deprecated) |
+| `dependency_overrides` for test DB injection | FastAPI's official pattern for overriding dependencies in tests | Mocking `get_db` directly (doesn't work with FastAPI DI) |
 
 ### 3. Database Changes
-- Tables/models:
-- Migrations:
-- Constraints/indexes:
+- Tables/models: None (foundation only)
+- Migrations: None
+- Constraints/indexes: None
 
 ### 4. Backend Changes
-- Routes/endpoints:
-- Services/modules:
-- Configuration:
-- Dependencies:
+- Routes/endpoints: `GET /api/health`
+- Services/modules: `app/core/config.py`, `app/core/database.py`, `app/core/errors.py`, `app/api/health.py`, `app/main.py`
+- Configuration: Pydantic Settings reads `DATABASE_URL` and `FRONTEND_ORIGIN` from `.env`
+- Dependencies: fastapi, uvicorn, sqlalchemy, psycopg2-binary, pydantic-settings, alembic, httpx, python-dotenv, pytest
 
 ### 5. Frontend Changes
-- Pages:
-- Components:
-- API integrations:
-- UI states:
+- Pages: `Dashboard.tsx` (health check status), `Placeholder.tsx` (stub for future pages)
+- Components: `AppLayout.tsx` (sidebar + header + `<Outlet>`)
+- API integrations: `services/api.ts` — Axios instance using `VITE_API_BASE_URL`
+- UI states: Loading / Connected / Unreachable on dashboard
 
 ### 6. Testing
-- Backend tests:
-- Frontend tests:
-- Integration/end-to-end tests:
-- Commands executed:
-- Results:
+- Backend tests: `tests/test_health.py` — 3 tests (health OK, 404 JSON error, 500 unhandled exception)
+- Frontend tests: TypeScript compile check (`tsc --noEmit`) — 0 errors
+- Commands executed: `python -m pytest tests/ -v`, `npx tsc --noEmit`
+- Results: 3/3 passed, 0 TS errors
 
 ### 7. Known Limitations
-- _List known limitations._
+- psycopg2-binary not installed in system Python; must use a venv with `pip install -r requirements.txt` to run the server.
+- No Alembic migrations initialised yet (not required for Stage 1.1).
+- Frontend test suite (Vitest) not wired up yet — TypeScript compile check used as a proxy.
 
 ### 8. Future Considerations
-- _Record issues that may affect later stages._
+- Stage 1.2 will add the `surveys` model and trigger the first Alembic migration.
+- Vitest can be added in Stage 4.2 (MVP polish stage).
 
 ### 9. Review Summary
-- Files changed:
-- Unrelated changes checked:
-- Secrets checked:
-- Migration verification:
-- Manual verification:
+- Files changed: backend/ tree, frontend/ tree, docker-compose.yml, .gitignore, README.md
+- Secrets checked: no secrets hardcoded; `.env` excluded by `.gitignore`
+- Migration verification: N/A (no migrations this stage)
+- Manual verification: pending user review
 
 ### 10. User Approval
-**Status:** Pending  
-**Approved by user:** No  
-**Approval date:** Not applicable  
-**User feedback:** Awaiting review
+**Status:** Approved  
+**Approved by user:** Yes  
+**Approval date:** 2026-12-25  
+**User feedback:** Approved
 
 
 
