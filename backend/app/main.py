@@ -10,6 +10,7 @@ from app.core.errors import (
     unhandled_exception_handler,
 )
 from app.api.health import router as health_router
+from app.api.surveys import router as surveys_router
 
 app = FastAPI(title="AI Survey Platform", version="0.1.0")
 
@@ -29,3 +30,4 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 
 # Routers
 app.include_router(health_router)
+app.include_router(surveys_router)
