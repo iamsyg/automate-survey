@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 1.1 approved  
-**Last approved stage:** Stage 1.1  
-**Current stage:** Stage 1.2 — Survey Management  
-**Overall approval:** Stage 1.1 Approved
+**Project status:** Stage 1.3 implemented — Pending Approval  
+**Last approved stage:** Stage 1.2  
+**Current stage:** Stage 1.3 — Respondent and Group Management  
+**Overall approval:** Stages 1.1 and 1.2 Approved, Stage 1.3 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -56,12 +56,12 @@ Established the full project skeleton: FastAPI backend with PostgreSQL connectio
 
 ### 2. Architecture Decisions
 
-| Decision | Reason | Alternatives Considered |
-| --- | --- | --- |
+| Decision                                                                             | Reason                                                                                        | Alternatives Considered                                                |
+| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Lazy SQLAlchemy engine initialisation (created on first request, not at import time) | Allows tests and app startup without a live DB connection; avoids import-time psycopg2 errors | Eagerly create engine at module level (breaks tests without a real DB) |
-| Tailwind CSS v4 via `@tailwindcss/vite` plugin | v4 uses a single `@import "tailwindcss"` directive, no config file needed | Tailwind v3 with PostCSS config |
-| Pydantic `model_config = ConfigDict(env_file=".env")` | `class Config` inner class is deprecated in Pydantic v2 | Inner `Config` class (deprecated) |
-| `dependency_overrides` for test DB injection | FastAPI's official pattern for overriding dependencies in tests | Mocking `get_db` directly (doesn't work with FastAPI DI) |
+| Tailwind CSS v4 via `@tailwindcss/vite` plugin                                       | v4 uses a single `@import "tailwindcss"` directive, no config file needed                     | Tailwind v3 with PostCSS config                                        |
+| Pydantic `model_config = ConfigDict(env_file=".env")`                                | `class Config` inner class is deprecated in Pydantic v2                                       | Inner `Config` class (deprecated)                                      |
+| `dependency_overrides` for test DB injection                                         | FastAPI's official pattern for overriding dependencies in tests                               | Mocking `get_db` directly (doesn't work with FastAPI DI)               |
 
 ### 3. Database Changes
 - Tables/models: None (foundation only)

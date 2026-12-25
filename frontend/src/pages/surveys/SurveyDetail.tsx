@@ -1,0 +1,99 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { surveyService } from "../../services/surveyService";
+import type { Survey } from "../../types/survey";
+import StatusBadge from "../../components/StatusBadge";
+import SurveyRespondents from "./SurveyRespondents";
+
+type Tab = "details" | "respondents";
+
+export default function SurveyDetail() {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const [survey, setSurvey] = useState<Survey | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("details");
+
+  useEffect(() => {
+    if (!id) return;
+    surveyService
+      .get(Number(id))
+      .then(setSurvey)
+      .catch(() => setError("Survey not found."))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  async function handleDelete() {
+    if (!survey) return;
+    if (!confirm(`Delete "${survey.name}"? This cannot be undone.`)) return;
+    await surveyService.delete(survey.id);
+    navigate("/surveys");
+  }
+
+  if (loading) return <p className="text-sm text-gray-400">Loading…</p>;
+  if (error) return <p className="text-sm text-red-500">{error}</p>;
+  if (!survey) return null;
+
+  return (
+    <div className="max-w-3xl">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-5">
+        <div>
+          <Link to="/surveys" className="text-xs text-gray-400 hover:text-gray-600">← Surveys</Link>
+          <h2 className="text-xl font-semibold mt-1">{survey.name}</h2>
+        </div>
+        <div className="flex gap-2">
+          <Link to={`/surveys/${survey.id}/edit`}
+            className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50">
+            Edit
+          </Link>
+          <button onClick={handleDelete}
+            className="px-3 py-2 text-sm border border-red-200 text-red-600 rounded-md hover:bg-red-50">
+            Delete
+          </button>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex border-b border-gray-200 mb-5">
+        {(["details", "respondents"] as Tab[]).map((t) => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`px-4 py-2 text-sm font-medium capitalize border-b-2 -mb-px transition-colors ${
+              tab === t
+                ? "border-blue-600 text-blue-600"
+                : "border-transparent text-gray-500 hover:text-gray-700"
+            }`}>
+            {t}
+          </button>
+        ))}
+      </div>
+
+      {/* Details tab */}
+      {tab === "details" && (
+        <div className="bg-white border border-gray-200 rounded-lg divide-y divide-gray-100">
+          <Row label="Status"><StatusBadge status={survey.status} /></Row>
+          <Row label="Type"><span className="capitalize">{survey.survey_type}</span></Row>
+          <Row label="Default Language">{survey.default_language.toUpperCase()}</Row>
+          <Row label="Description">
+            {survey.description ?? <span className="text-gray-400 italic">None</span>}
+          </Row>
+          <Row label="Created">{new Date(survey.created_at).toLocaleString()}</Row>
+          <Row label="Last Updated">{new Date(survey.updated_at).toLocaleString()}</Row>
+        </div>
+      )}
+
+      {/* Respondents tab */}
+      {tab === "respondents" && <SurveyRespondents />}
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex px-4 py-3 text-sm">
+      <span className="w-40 text-gray-500 shrink-0">{label}</span>
+      <span className="text-gray-900">{children}</span>
+    </div>
+  );
+}
