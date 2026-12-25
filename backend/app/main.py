@@ -28,7 +28,7 @@ async def lifespan(_: FastAPI):
         process_due_calls,
         "interval",
         seconds=5,
-        args=[get_session_local],
+        args=[get_session_local()],
         id="process_due_calls",
         max_instances=1,
         coalesce=True,

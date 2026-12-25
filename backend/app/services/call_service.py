@@ -84,7 +84,8 @@ def cancel_call(db: Session, call_id: int) -> CallSession:
 def process_due_calls(session_factory) -> int:
     """Atomically claim due rows, then dispatch each claimed call once."""
     claimed: list[CallSession] = []
-    with session_factory() as db:
+    db = session_factory()
+    try:
         due_calls = db.execute(
             select(CallSession)
             .where(
@@ -99,12 +100,15 @@ def process_due_calls(session_factory) -> int:
             call.status = CallStatus.initiated
             call.started_at = datetime.now(timezone.utc)
             claimed.append(call)
-        db.commit()
         claimed_ids = [call.id for call in claimed]
+        db.commit()
+    finally:
+        db.close()
 
     provider = get_call_provider()
     for call_id in claimed_ids:
-        with session_factory() as db:
+        db = session_factory()
+        try:
             call = db.get(CallSession, call_id)
             if call is None or call.status != CallStatus.initiated:
                 continue
@@ -118,4 +122,6 @@ def process_due_calls(session_factory) -> int:
                 call.failure_reason = str(exc)[:2000]
                 call.completed_at = datetime.now(timezone.utc)
             db.commit()
+        finally:
+            db.close()
     return len(claimed_ids)
