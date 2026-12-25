@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 1.2 implemented — Pending Approval  
-**Last approved stage:** Stage 1.1  
-**Current stage:** Stage 1.2 — Survey Management  
-**Overall approval:** Stage 1.1 Approved, Stage 1.2 Pending
+**Project status:** Stage 1.3 implemented — Pending Approval  
+**Last approved stage:** Stage 1.2  
+**Current stage:** Stage 1.3 — Respondent and Group Management  
+**Overall approval:** Stages 1.1 and 1.2 Approved, Stage 1.3 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -171,6 +171,63 @@ Full survey CRUD: create, list (paginated + search), get by ID, update (partial)
 - Migration: manually authored, matches what autogenerate would produce
 
 ### 10. User Approval
+**Status:** Pending  
+**Approved by user:** No  
+**Approval date:** Not applicable  
+**User feedback:** Awaiting review
+
+---
+
+## Stage 1.3 — Respondent and Group Management
+
+**Status:** Implemented — Pending Approval  
+**Implementation date:** 2026-12-25  
+**User approval:** Pending
+
+### 1. Feature Implemented
+Respondent CRUD (create, list, update, delete) scoped to a survey. Respondent groups with group membership management. Primary contact flag per group. Duplicate membership prevention. Cross-survey membership validation. Frontend respondents tab on survey detail with modal-based add/edit/assign flows.
+
+### 2. Architecture Decisions
+
+| Decision | Reason | Alternatives Considered |
+| --- | --- | --- |
+| `RespondentGroupMember` as explicit join table with `is_primary` flag | Needs extra data (is_primary) on the relationship, so a plain many-to-many is insufficient | Many-to-many without join model (can't store is_primary) |
+| Respondents tab inside `SurveyDetail` with modal forms | Keeps respondent management in context of the survey; avoids extra pages | Separate `/surveys/:id/respondents` route |
+| CASCADE delete on `survey_id` and `group_id` FKs | Deleting a survey removes all respondents and groups; deleting a respondent removes memberships | Manual cleanup in service layer |
+| Unique constraint `uq_group_respondent` on `(group_id, respondent_id)` | Enforces no duplicate memberships at DB level, not just application level | Application-only check |
+
+### 3. Database Changes
+- New tables: `respondents`, `respondent_groups`, `respondent_group_members`
+- Migration: `migrations/versions/0002_create_respondents_tables.py`
+- Constraints: `uq_group_respondent` unique constraint, CASCADE deletes
+- Indexes on `survey_id`, `group_id`, `respondent_id` FK columns
+
+### 4. Backend Changes
+- Routes/endpoints: 8 new endpoints (see stage_workflow_1.3.md)
+- Models: `app/models/respondent.py` — `Respondent`, `RespondentGroup`, `RespondentGroupMember`
+- Schemas: `app/schemas/respondent.py`
+- Service: `app/services/respondent_service.py`
+- Router: `app/api/respondents.py`
+
+### 5. Frontend Changes
+- New pages: `SurveyRespondents.tsx` (respondents + groups + modals)
+- Updated: `SurveyDetail.tsx` — added Details/Respondents tab switcher
+- New component: `RespondentForm.tsx`
+- New service: `respondentService.ts`
+- New types: `src/types/respondent.ts`
+
+### 6. Testing
+- Backend: 21/21 passed (11 new respondent/group tests)
+- Frontend: `tsc --noEmit` — 0 errors
+
+### 7. Known Limitations
+- No pagination on respondents list (acceptable for MVP scale).
+- Group member removal not implemented in this stage (not in spec for 1.3).
+
+### 8. Future Considerations
+- Stage 2.2 uses `respondent_id` and `respondent_group_id` on `call_sessions`.
+
+### 9. User Approval
 **Status:** Pending  
 **Approved by user:** No  
 **Approval date:** Not applicable  
