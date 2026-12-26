@@ -8,7 +8,7 @@ from app.models.call import CallSession, CallStatus
 from app.models.respondent import Respondent, RespondentGroup
 from app.models.survey import Survey
 from app.schemas.call import CallCreate
-from app.services.call_provider import get_call_provider
+from app.services.call_provider import get_call_provider, is_twilio_configured
 
 
 def _get_call_or_404(db: Session, call_id: int) -> CallSession:
@@ -39,8 +39,9 @@ def create_call(db: Session, data: CallCreate) -> CallSession:
                 detail="The selected group must belong to the selected survey.",
             )
 
+    provider_name = "twilio" if is_twilio_configured() else "mock"
     call = CallSession(
-        **data.model_dump(), status=CallStatus.scheduled, provider="mock"
+        **data.model_dump(), status=CallStatus.scheduled, provider=provider_name
     )
     db.add(call)
     db.commit()
@@ -113,10 +114,23 @@ def process_due_calls(session_factory) -> int:
             if call is None or call.status != CallStatus.initiated:
                 continue
             try:
-                call.provider_call_id = provider.initiate(call.id)
+                # Resolve phone number for Twilio calls
+                to_number: str | None = None
+                if call.respondent_id is not None:
+                    db2 = session_factory()
+                    try:
+                        respondent = db2.get(Respondent, call.respondent_id)
+                        to_number = respondent.phone_number if respondent else None
+                    finally:
+                        db2.close()
+                call.provider_call_id = provider.initiate(call.id, to_number)
                 # The mock provider represents a successful call without placing a real call.
-                call.status = CallStatus.completed
-                call.completed_at = datetime.now(timezone.utc)
+                # Twilio calls stay in_progress until the status webhook updates them.
+                if call.provider == "mock":
+                    call.status = CallStatus.completed
+                    call.completed_at = datetime.now(timezone.utc)
+                else:
+                    call.status = CallStatus.ringing
             except Exception as exc:
                 call.status = CallStatus.failed
                 call.failure_reason = str(exc)[:2000]
