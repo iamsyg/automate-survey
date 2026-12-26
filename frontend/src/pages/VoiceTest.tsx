@@ -6,6 +6,31 @@ import type { ConversationState, TurnResult, VoiceMessage, VoiceSession } from "
 
 type ConnectionStatus = "idle" | "connecting" | "connected" | "completed" | "error";
 
+interface RecognitionResultLike {
+  readonly length: number;
+  readonly [index: number]: { readonly transcript: string };
+}
+
+interface RecognitionEventLike {
+  readonly results: RecognitionResultLike;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: RecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+type SpeechRecognitionWindow = Window & {
+  SpeechRecognition?: SpeechRecognitionConstructor;
+  webkitSpeechRecognition?: SpeechRecognitionConstructor;
+};
+
 const STATE_LABELS: Record<ConversationState, string> = {
   INITIAL_GREETING: "Greeting",
   LANGUAGE_SELECTION: "Language selection",
@@ -35,8 +60,12 @@ export default function VoiceTest() {
   // Microphone
   const [micPermission, setMicPermission] = useState<"unknown" | "granted" | "denied">("unknown");
   const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
+  const liveRecognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const discardRecordingRef = useRef(false);
 
   // WebSocket
   const wsRef = useRef<WebSocket | null>(null);
@@ -52,6 +81,12 @@ export default function VoiceTest() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => () => {
+    liveRecognitionRef.current?.stop();
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+    wsRef.current?.close();
+  }, []);
+
   // ── Start session ────────────────────────────────────────────────────────
 
   async function startSession() {
@@ -59,6 +94,7 @@ export default function VoiceTest() {
     setError(null);
     setStatus("connecting");
     setMessages([]);
+    setLiveTranscript("");
 
     try {
       const s = await voiceService.createSession(Number(surveyId));
@@ -100,10 +136,15 @@ export default function VoiceTest() {
 
   async function stopSession() {
     const activeSession = session;
+    discardRecordingRef.current = true;
     wsRef.current?.close();
     wsRef.current = null;
-    mediaRecorderRef.current?.stop();
+    liveRecognitionRef.current?.stop();
+    liveRecognitionRef.current = null;
+    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
     setRecording(false);
+    setTranscribing(false);
+    setLiveTranscript("");
     if (activeSession) {
       try {
         await voiceService.stopSession(activeSession.id);
@@ -119,6 +160,8 @@ export default function VoiceTest() {
   // ── Handle turn result ────────────────────────────────────────────────────
 
   const handleTurnResult = useCallback((result: TurnResult) => {
+    setTranscribing(false);
+    if (result.transcript) setLiveTranscript("");
     setState(result.state);
 
     if (result.error) {
@@ -180,7 +223,8 @@ export default function VoiceTest() {
 
   async function requestMic() {
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
       setMicPermission("granted");
     } catch {
       setMicPermission("denied");
@@ -188,33 +232,75 @@ export default function VoiceTest() {
   }
 
   async function startRecording() {
-    if (micPermission !== "granted") await requestMic();
+    if (mediaRecorderRef.current?.state === "recording") return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!MediaRecorder.isTypeSupported("audio/webm")) {
+        stream.getTracks().forEach((track) => track.stop());
+        setError("This browser does not support WebM microphone recording. Try Chrome or Edge.");
+        return;
+      }
       const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
       audioChunksRef.current = [];
+      setLiveTranscript("");
+      setTranscribing(false);
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       recorder.onstop = async () => {
+        liveRecognitionRef.current?.stop();
+        liveRecognitionRef.current = null;
+        if (discardRecordingRef.current) {
+          discardRecordingRef.current = false;
+          setRecording(false);
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
         const buffer = await blob.arrayBuffer();
         if (wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(buffer);
+          setTranscribing(true);
+        } else {
+          setError("The voice connection closed before the recording could be sent.");
         }
+        setRecording(false);
         stream.getTracks().forEach((t) => t.stop());
       };
       recorder.start();
+      discardRecordingRef.current = false;
       mediaRecorderRef.current = recorder;
       setRecording(true);
+
+      const speechWindow = window as SpeechRecognitionWindow;
+      const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+      if (Recognition) {
+        const recognition = new Recognition();
+        recognition.lang = session?.language ?? "en-IN";
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.onresult = (event) => {
+          const text = Array.from({ length: event.results.length }, (_, index) => event.results[index].transcript).join(" ").trim();
+          setLiveTranscript(text);
+        };
+        recognition.onerror = () => {};
+        try {
+          recognition.start();
+          liveRecognitionRef.current = recognition;
+        } catch {
+          // Sarvam's final transcript remains available when browser live preview cannot start.
+        }
+      }
     } catch {
       setError("Could not access microphone.");
     }
   }
 
   function stopRecording() {
-    mediaRecorderRef.current?.stop();
-    setRecording(false);
+    if (mediaRecorderRef.current?.state === "recording") {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+    }
   }
 
   // ── Text turn fallback ────────────────────────────────────────────────────
@@ -237,6 +323,8 @@ export default function VoiceTest() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   const isActive = status === "connected";
+  const speechWindow = window as SpeechRecognitionWindow;
+  const liveTranscriptionAvailable = Boolean(speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition);
 
   return (
     <div className="max-w-2xl space-y-5">
@@ -348,26 +436,24 @@ export default function VoiceTest() {
       {/* Controls */}
       {isActive && (
         <div className="space-y-3">
-          {/* Mic button */}
+          {/* Microphone controls */}
           {micPermission === "granted" && (
-            <div className="flex justify-center">
+            <div className="space-y-2">
               <button
-                onMouseDown={startRecording}
-                onMouseUp={stopRecording}
-                onTouchStart={startRecording}
-                onTouchEnd={stopRecording}
-                disabled={recording}
-                className={`w-16 h-16 rounded-full text-white font-medium text-xs transition-all ${
-                  recording
-                    ? "bg-red-500 scale-110 shadow-lg"
-                    : "bg-blue-600 hover:bg-blue-700"
-                }`}
+                type="button"
+                onClick={() => recording ? stopRecording() : void startRecording()}
+                disabled={transcribing}
+                aria-pressed={recording}
+                className={`rounded-md px-4 py-2 text-sm font-medium text-white ${recording ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"} disabled:opacity-50`}
               >
-                {recording ? "●" : "🎤"}
+                {recording ? "Stop and send recording" : transcribing ? "Transcribing…" : "Start speaking"}
               </button>
-              <p className="text-xs text-gray-400 mt-2 text-center">
-                {recording ? "Recording… release to send" : "Hold to speak"}
-              </p>
+              {recording && <p className="text-xs text-gray-500">Recording. Click “Stop and send recording” when you’re done.</p>}
+              {(recording || transcribing) && <div aria-live="polite" className="rounded-md border border-gray-200 bg-gray-50 p-3 text-sm">
+                <p className="text-xs font-medium text-gray-500">{recording && liveTranscriptionAvailable ? "Live transcript" : "Transcript"}</p>
+                <p className="mt-1 min-h-5">{liveTranscript || (recording && liveTranscriptionAvailable ? "Speak now…" : transcribing ? "Waiting for the voice service…" : "The final transcript will appear here after you stop.")}</p>
+                {recording && !liveTranscriptionAvailable && <p className="mt-1 text-xs text-gray-500">Live preview isn’t supported by this browser; the final Sarvam transcript will appear after you stop.</p>}
+              </div>}
             </div>
           )}
 
