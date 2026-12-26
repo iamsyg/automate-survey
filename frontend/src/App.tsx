@@ -8,6 +8,7 @@ import SurveyEdit from "./pages/surveys/SurveyEdit";
 import SurveyDetail from "./pages/surveys/SurveyDetail";
 import QuestionnairePreview from "./pages/surveys/QuestionnairePreview";
 import Calls from "./pages/Calls";
+import ReviewDashboard from "./pages/ReviewDashboard";
 
 export default function App() {
   return (
@@ -25,7 +26,7 @@ export default function App() {
         {/* Future stages */}
         <Route path="/respondents" element={<Placeholder />} />
         <Route path="/calls" element={<Calls />} />
-        <Route path="/review" element={<Placeholder />} />
+        <Route path="/review" element={<ReviewDashboard />} />
       </Route>
     </Routes>
   );

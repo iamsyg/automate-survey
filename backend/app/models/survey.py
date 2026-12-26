@@ -53,3 +53,6 @@ class Survey(Base):
     call_sessions: Mapped[list["CallSession"]] = relationship(
         back_populates="survey", cascade="all, delete-orphan"
     )
+    review_audit_entries: Mapped[list["ReviewAuditEntry"]] = relationship(
+        back_populates="survey", cascade="all, delete-orphan"
+    )

@@ -31,10 +31,10 @@ The coding agent must append a new stage record after completing each stage. It 
 
 ## Project Initialization
 
-**Project status:** Stage 2.2 implemented — Pending Approval
+**Project status:** Stage 4.1 review workflow implemented — Pending Approval; response data integration awaits Stages 3.1–3.3
 **Last approved stage:** Stage 1.3
-**Current stage:** Stage 2.2 — Call Scheduling and Call History
-**Overall approval:** Stages 1.1–1.3 Approved, Stages 2.1–2.2 Pending
+**Current stage:** Stage 4.1 — Survey Review Dashboard
+**Overall approval:** Stages 1.1–1.3 Approved; Stages 2.1–2.2 and 4.1 Pending
 
 ### Initial assumptions
 - The project is an MVP/prototype, not an official AI Survey Platform application.
@@ -248,6 +248,58 @@ The user explicitly approved all completed stages through Stage 1.3. This update
 
 ### Workflow Documentation
 - File: `docs/stage_workflow_2.2.md`
+- Status: Created
+
+### Approval
+- User approval: Pending
+- Date: Pending
+
+## Stage 4.1 — Survey Review Dashboard
+
+**Status:** Review workflow implemented — Pending Approval; consolidated response display awaits Stages 3.1–3.3
+**Implementation date:** 2026-12-26
+**User approval:** Pending
+
+### Feature Implemented
+- Added a review dashboard with survey status, respondent and group counts, review status filters, and survey search.
+- Added review decisions for `pending`, `reviewed`, and `needs_verification`.
+- Added reviewer notes and timestamps.
+- Added append-only audit records for every status or note update. Review actions do not modify survey or respondent records.
+- Added survey roster and links to survey and call details.
+
+### Architecture Decisions
+- Each review action is stored as a new `review_audit_entries` row. The latest row supplies the current review status and notes; older rows remain available as history.
+- Surveys with no review events are returned as `pending` without creating a database row during a read request.
+- Review records are survey-level because this branch has no consolidated response or respondent-answer model.
+
+### Deviations and Data Boundaries
+- Stages 3.1–3.3 are not present on this branch. Structured respondent answers, discrepancies, and clarification records cannot yet be displayed; the dashboard identifies these as unavailable instead of fabricating data.
+- There is no authentication or user model, so audit entries record decisions, notes, and timestamps but cannot attribute an action to a reviewer identity.
+- Clarification history is shown as unavailable until clarification records are implemented.
+
+### Database Changes
+- Added `review_audit_entries` with status enum, notes, timestamp, and survey foreign key.
+- Migration: `backend/migrations/versions/0005_review_audit.py`.
+
+### API Changes
+- Added `GET /api/reviews` with optional `status` filter.
+- Added `GET /api/reviews/{survey_id}` with survey summary and review history.
+- Added `PATCH /api/reviews/{survey_id}` to append a status and/or note update.
+
+### Frontend Changes
+- Replaced the Review placeholder with the review dashboard.
+- Added review totals, search and status filters, survey roster details, reviewer notes, decisions, and audit history.
+- Added links to the survey and call history.
+
+### Dependencies Added
+- None.
+
+### Testing
+- Automated tests were not run.
+- Migration and end-to-end review checks remain pending.
+
+### Workflow Documentation
+- File: `docs/stage_workflow_4.1.md`
 - Status: Created
 
 ### Approval
