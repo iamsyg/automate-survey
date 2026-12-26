@@ -83,7 +83,7 @@ export default function VoiceTest() {
       };
 
       ws.onclose = () => {
-        if (status !== "completed") setStatus("idle");
+        setStatus((current) => current === "completed" || current === "error" ? current : "idle");
       };
 
       setStatus("connected");
@@ -98,11 +98,19 @@ export default function VoiceTest() {
 
   // ── Stop session ─────────────────────────────────────────────────────────
 
-  function stopSession() {
+  async function stopSession() {
+    const activeSession = session;
     wsRef.current?.close();
     wsRef.current = null;
     mediaRecorderRef.current?.stop();
     setRecording(false);
+    if (activeSession) {
+      try {
+        await voiceService.stopSession(activeSession.id);
+      } catch {
+        setError("The browser session ended, but the backend could not save its stopped status.");
+      }
+    }
     setStatus("idle");
     setSession(null);
     setMessages([]);
