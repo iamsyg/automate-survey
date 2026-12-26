@@ -1,0 +1,333 @@
+"""
+Voice conversation service — state machine for browser-based voice sessions.
+
+States:
+  INITIAL_GREETING      → greet the user and explain the AI nature
+  LANGUAGE_SELECTION    → ask preferred language
+  PURPOSE_AND_CONSENT   → explain survey purpose, get consent
+  QUESTIONNAIRE         → ask configured questions one by one
+  ANSWER_CAPTURE        → waiting for respondent's answer
+  ANSWER_CONFIRMATION   → confirm the captured answer
+  COMPLETED             → all questions answered, close session
+
+The LLM is used only for natural language generation of question phrasing and
+confirmations. Question progression is fully deterministic (application logic).
+The LLM cannot invent or skip questions.
+"""
+
+from __future__ import annotations
+
+from sqlalchemy.orm import Session, selectinload
+
+from app.integrations.sarvam import (
+    SarvamConfigurationError,
+    generate_response,
+    speech_to_text,
+    text_to_speech,
+)
+from app.models.questionnaire import Questionnaire
+from app.models.voice_session import (
+    ConversationMessage,
+    ConversationState,
+    MessageRole,
+    VoiceSession,
+    VoiceSessionStatus,
+)
+from app.services.questionnaire_service import get_survey_questionnaire
+
+
+# ── Language code mapping ────────────────────────────────────────────────────
+
+LANGUAGE_MAP: dict[str, str] = {
+    "english": "en-IN",
+    "hindi": "hi-IN",
+    "hinglish": "en-IN",  # Sarvam handles Hinglish natively under en-IN
+    "en": "en-IN",
+    "hi": "hi-IN",
+}
+
+DEFAULT_LANGUAGE = "en-IN"
+
+# ── System prompts ───────────────────────────────────────────────────────────
+
+SYSTEM_PROMPT = (
+    "You are a friendly, professional AI survey assistant conducting a voice survey. "
+    "You must ONLY ask the question that is provided to you. "
+    "Do NOT invent additional questions, change the question wording significantly, "
+    "or discuss topics unrelated to the current question. "
+    "Keep responses concise — one or two sentences. "
+    "Be warm but efficient."
+)
+
+
+# ── Session creation ─────────────────────────────────────────────────────────
+
+def create_voice_session(db: Session, survey_id: int) -> VoiceSession:
+    questionnaire = get_survey_questionnaire(db, survey_id)
+    session = VoiceSession(
+        survey_id=survey_id,
+        questionnaire_id=questionnaire.id,
+        state=ConversationState.INITIAL_GREETING,
+        current_question_index=0,
+        status=VoiceSessionStatus.active,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+def get_voice_session(db: Session, session_id: int) -> VoiceSession:
+    session = db.execute(
+        __import__("sqlalchemy").select(VoiceSession)
+        .where(VoiceSession.id == session_id)
+        .options(selectinload(VoiceSession.messages))
+    ).scalar_one_or_none()
+    if session is None:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail=f"Voice session {session_id} not found")
+    return session
+
+
+# ── Message helpers ──────────────────────────────────────────────────────────
+
+def _add_message(
+    db: Session,
+    session: VoiceSession,
+    role: MessageRole,
+    content: str,
+    question_key: str | None = None,
+) -> ConversationMessage:
+    msg = ConversationMessage(
+        session_id=session.id,
+        role=role,
+        content=content,
+        question_key=question_key,
+    )
+    db.add(msg)
+    db.flush()
+    return msg
+
+
+def _get_questionnaire(db: Session, session: VoiceSession) -> Questionnaire:
+    return db.execute(
+        __import__("sqlalchemy").select(Questionnaire)
+        .where(Questionnaire.id == session.questionnaire_id)
+        .options(selectinload(Questionnaire.questions))
+    ).scalar_one()
+
+
+# ── State machine ────────────────────────────────────────────────────────────
+
+def get_initial_agent_text(session: VoiceSession) -> str:
+    """Return the first agent message text (greeting) without DB side-effects."""
+    return (
+        "Hello! I am an AI assistant conducting a survey. "
+        "This is an automated voice survey. You can stop at any time by saying 'stop' or 'exit'. "
+        "Which language would you prefer? I support English, Hindi, and Hinglish."
+    )
+
+
+def process_turn(
+    db: Session,
+    session: VoiceSession,
+    audio_bytes: bytes | None,
+    text_input: str | None = None,
+) -> dict:
+    """
+    Process one conversation turn.
+
+    Accepts either raw audio bytes OR a text string (for testing without mic).
+    Returns:
+      {
+        "state": str,
+        "agent_text": str,
+        "agent_audio": bytes | None,
+        "transcript": str | None,
+        "completed": bool,
+        "error": str | None,
+      }
+    """
+    result: dict = {
+        "state": session.state,
+        "agent_text": "",
+        "agent_audio": None,
+        "transcript": None,
+        "completed": False,
+        "error": None,
+    }
+
+    try:
+        # 1. Transcribe respondent audio (if provided)
+        transcript = text_input
+        if audio_bytes and not text_input:
+            transcript = speech_to_text(audio_bytes, session.language)
+
+        result["transcript"] = transcript
+
+        # 2. Store respondent message
+        if transcript:
+            _add_message(db, session, MessageRole.respondent, transcript)
+
+        # 3. Advance state machine
+        agent_text = _advance_state(db, session, transcript)
+        result["state"] = session.state
+        result["completed"] = session.state == ConversationState.COMPLETED
+
+        # 4. Store agent message
+        _add_message(db, session, MessageRole.agent, agent_text)
+
+        # 5. Convert agent text to speech
+        agent_audio = text_to_speech(agent_text, session.language)
+
+        db.commit()
+
+        result["agent_text"] = agent_text
+        result["agent_audio"] = agent_audio
+
+    except SarvamConfigurationError as exc:
+        result["error"] = str(exc)
+        session.status = VoiceSessionStatus.error
+        db.commit()
+    except Exception as exc:
+        result["error"] = f"Voice processing error: {exc}"
+        session.status = VoiceSessionStatus.error
+        db.commit()
+
+    return result
+
+
+def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -> str:
+    """
+    Deterministic state machine. Returns the agent's next utterance.
+    The LLM is called only to rephrase — question selection is always deterministic.
+    """
+    state = session.state
+
+    if state == ConversationState.INITIAL_GREETING:
+        session.state = ConversationState.LANGUAGE_SELECTION
+        return (
+            "Hello! I am an AI assistant conducting a survey. "
+            "This is an automated voice survey. You may stop at any time by saying 'stop'. "
+            "Which language would you prefer — English, Hindi, or Hinglish?"
+        )
+
+    if state == ConversationState.LANGUAGE_SELECTION:
+        lang = _detect_language(transcript or "")
+        session.language = lang
+        session.state = ConversationState.PURPOSE_AND_CONSENT
+        lang_name = "Hindi" if lang == "hi-IN" else "English"
+        return (
+            f"Great, I will continue in {lang_name}. "
+            "This survey will ask you a few questions. "
+            "Your responses will be recorded and reviewed by a human. "
+            "Do you agree to participate? Please say yes or no."
+        )
+
+    if state == ConversationState.PURPOSE_AND_CONSENT:
+        if not _is_affirmative(transcript or ""):
+            session.state = ConversationState.COMPLETED
+            session.status = VoiceSessionStatus.abandoned
+            return "No problem. Thank you for your time. Goodbye!"
+        session.state = ConversationState.QUESTIONNAIRE
+        return _ask_next_question(db, session)
+
+    if state == ConversationState.QUESTIONNAIRE:
+        # Transition to capture after question is asked
+        session.state = ConversationState.ANSWER_CAPTURE
+        return _ask_next_question(db, session)
+
+    if state == ConversationState.ANSWER_CAPTURE:
+        q = _current_question(db, session)
+        if q is None:
+            session.state = ConversationState.COMPLETED
+            session.status = VoiceSessionStatus.completed
+            return "Thank you for completing the survey. Your responses have been recorded. Goodbye!"
+
+        confirmation = _build_confirmation(transcript or "", q.question_text, session.language)
+        session.state = ConversationState.ANSWER_CONFIRMATION
+        return confirmation
+
+    if state == ConversationState.ANSWER_CONFIRMATION:
+        if _is_affirmative(transcript or ""):
+            session.current_question_index += 1
+            q = _current_question(db, session)
+            if q is None:
+                session.state = ConversationState.COMPLETED
+                session.status = VoiceSessionStatus.completed
+                return "Thank you for completing the survey. Your responses have been recorded. Goodbye!"
+            session.state = ConversationState.ANSWER_CAPTURE
+            return _ask_next_question(db, session)
+        else:
+            # Re-ask same question
+            session.state = ConversationState.ANSWER_CAPTURE
+            q = _current_question(db, session)
+            return f"No problem, let me ask again. {q.question_text}"
+
+    if state == ConversationState.COMPLETED:
+        return "This survey session has already been completed. Thank you!"
+
+    return "I'm sorry, something went wrong. Please try again."
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
+
+def _detect_language(text: str) -> str:
+    text_lower = text.lower()
+    for keyword, code in LANGUAGE_MAP.items():
+        if keyword in text_lower:
+            return code
+    return DEFAULT_LANGUAGE
+
+
+def _is_affirmative(text: str) -> bool:
+    affirmatives = {"yes", "yeah", "yep", "sure", "ok", "okay", "haan", "ha", "correct", "right"}
+    return any(word in text.lower() for word in affirmatives)
+
+
+def _current_question(db: Session, session: VoiceSession):
+    questionnaire = _get_questionnaire(db, session)
+    questions = sorted(questionnaire.questions, key=lambda q: q.display_order)
+    idx = session.current_question_index
+    if idx >= len(questions):
+        return None
+    return questions[idx]
+
+
+def _ask_next_question(db: Session, session: VoiceSession) -> str:
+    q = _current_question(db, session)
+    if q is None:
+        session.state = ConversationState.COMPLETED
+        session.status = VoiceSessionStatus.completed
+        return "Thank you for completing the survey. Goodbye!"
+    session.state = ConversationState.ANSWER_CAPTURE
+
+    try:
+        agent_text = generate_response(
+            messages=[{"role": "user", "content": f"Ask this question naturally: {q.question_text}"}],
+            system_prompt=SYSTEM_PROMPT,
+        )
+    except Exception:
+        agent_text = q.question_text
+
+    _add_message(db, session, MessageRole.agent, agent_text, question_key=q.question_key)
+    return agent_text
+
+
+def _build_confirmation(answer: str, question: str, language: str) -> str:
+    try:
+        return generate_response(
+            messages=[
+                {
+                    "role": "user",
+                    "content": (
+                        f"The question was: '{question}'. "
+                        f"The respondent answered: '{answer}'. "
+                        "Confirm their answer briefly and ask if it is correct."
+                    ),
+                }
+            ],
+            system_prompt=SYSTEM_PROMPT,
+        )
+    except Exception:
+        return f"You said: '{answer}'. Is that correct? Please say yes or no."

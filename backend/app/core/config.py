@@ -7,6 +7,7 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str
     FRONTEND_ORIGIN: str = "http://localhost:5173"
+    SARVAM_API_KEY: str = ""
 
 
 settings = Settings()
