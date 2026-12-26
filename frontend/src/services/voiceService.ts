@@ -17,6 +17,12 @@ export const voiceService = {
       .then((r) => r.data);
   },
 
+  stopSession(sessionId: number): Promise<VoiceSession> {
+    return api
+      .post<VoiceSession>(`/api/voice/sessions/${sessionId}/stop`)
+      .then((r) => r.data);
+  },
+
   textTurn(sessionId: number, text: string): Promise<TurnResult> {
     return api
       .post<TurnResult>(`/api/voice/sessions/${sessionId}/text`, { text })

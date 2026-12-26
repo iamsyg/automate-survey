@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 from datetime import datetime, timezone
+import pytest
 
 with patch.dict(
     "os.environ",
@@ -160,6 +161,73 @@ def test_detect_language_english():
 def test_detect_language_default():
     from app.services.voice_service import _detect_language
     assert _detect_language("whatever") == "en-IN"
+
+
+@pytest.mark.parametrize(
+    ("selection", "language_code", "label"),
+    [
+        ("English, please", "en-IN", "English"),
+        ("Hindi, please", "hi-IN", "Hindi"),
+        ("I prefer Hinglish", "en-IN", "Hinglish"),
+    ],
+)
+def test_language_selection_turn(selection, language_code, label):
+    from app.services.voice_service import _advance_state
+
+    session = make_session(state=ConversationState.LANGUAGE_SELECTION)
+    prompt = _advance_state(MagicMock(), session, selection)
+
+    assert session.language == language_code
+    assert session.state == ConversationState.PURPOSE_AND_CONSENT
+    assert f"continue in {label}" in prompt
+
+
+def test_hinglish_conversation_advances_through_consent_and_answer_confirmation():
+    from app.services.voice_service import _advance_state
+
+    db = MagicMock()
+    session = make_session(state=ConversationState.LANGUAGE_SELECTION)
+
+    language_prompt = _advance_state(db, session, "Hinglish please")
+    assert "continue in Hinglish" in language_prompt
+    assert session.language == "en-IN"
+
+    def ask_first_question(*_args):
+        session.state = ConversationState.ANSWER_CAPTURE
+        return "Aapka naam kya hai?"
+
+    with patch(
+        "app.services.voice_service._ask_next_question",
+        side_effect=ask_first_question,
+    ):
+        question_prompt = _advance_state(db, session, "haan")
+    assert question_prompt == "Aapka naam kya hai?"
+    assert session.state == ConversationState.ANSWER_CAPTURE
+
+    first_question = MagicMock(question_text="What is your name?")
+    second_question = MagicMock(question_text="How old are you?")
+    with patch(
+        "app.services.voice_service._current_question",
+        side_effect=[first_question, second_question],
+    ), patch(
+        "app.services.voice_service._build_confirmation",
+        return_value="Aapne Ravi kaha, is that correct?",
+    ):
+        confirmation_prompt = _advance_state(db, session, "Mera naam Ravi hai")
+    assert confirmation_prompt == "Aapne Ravi kaha, is that correct?"
+    assert session.state == ConversationState.ANSWER_CONFIRMATION
+
+    with patch(
+        "app.services.voice_service._current_question",
+        return_value=second_question,
+    ), patch(
+        "app.services.voice_service._ask_next_question",
+        return_value="Next survey question",
+    ):
+        next_prompt = _advance_state(db, session, "haan")
+    assert next_prompt == "Next survey question"
+    assert session.current_question_index == 1
+    assert session.state == ConversationState.ANSWER_CAPTURE
 
 
 def test_is_affirmative_yes():

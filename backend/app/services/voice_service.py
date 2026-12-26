@@ -17,6 +17,9 @@ The LLM cannot invent or skip questions.
 
 from __future__ import annotations
 
+import re
+
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.integrations.sarvam import (
@@ -53,8 +56,10 @@ DEFAULT_LANGUAGE = "en-IN"
 SYSTEM_PROMPT = (
     "You are a friendly, professional AI survey assistant conducting a voice survey. "
     "You must ONLY ask the question that is provided to you. "
-    "Do NOT invent additional questions, change the question wording significantly, "
-    "or discuss topics unrelated to the current question. "
+    "Do NOT invent additional questions or discuss topics unrelated to the current question. "
+    "Keep the meaning of each configured survey question unchanged. "
+    "Continue in the language the respondent selected: use Hindi for Hindi, English for English, "
+    "and natural Hindi-English code-mixing for Hinglish. "
     "Keep responses concise — one or two sentences. "
     "Be warm but efficient."
 )
@@ -89,6 +94,22 @@ def get_voice_session(db: Session, session_id: int) -> VoiceSession:
     return session
 
 
+def stop_voice_session(db: Session, session_id: int) -> VoiceSession:
+    """Persist an operator-requested stop without changing completed sessions."""
+    session = get_voice_session(db, session_id)
+    if session.status == VoiceSessionStatus.active:
+        session.state = ConversationState.COMPLETED
+        session.status = VoiceSessionStatus.abandoned
+        _add_message(
+            db,
+            session,
+            MessageRole.agent,
+            "This voice session was ended. Goodbye!",
+        )
+        db.commit()
+    return get_voice_session(db, session_id)
+
+
 # ── Message helpers ──────────────────────────────────────────────────────────
 
 def _add_message(
@@ -115,6 +136,24 @@ def _get_questionnaire(db: Session, session: VoiceSession) -> Questionnaire:
         .where(Questionnaire.id == session.questionnaire_id)
         .options(selectinload(Questionnaire.questions))
     ).scalar_one()
+
+
+def _conversation_history(db: Session, session: VoiceSession) -> list[dict[str, str]]:
+    """Load persisted turns as OpenAI-compatible messages for Sarvam."""
+    stored_messages = db.execute(
+        select(ConversationMessage)
+        .where(ConversationMessage.session_id == session.id)
+        .order_by(ConversationMessage.id)
+    ).scalars().all()
+    role_map = {
+        MessageRole.agent: "assistant",
+        MessageRole.respondent: "user",
+    }
+    return [
+        {"role": role_map[message.role], "content": message.content}
+        for message in stored_messages
+        if message.role in role_map
+    ]
 
 
 # ── State machine ────────────────────────────────────────────────────────────
@@ -204,6 +243,11 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
     """
     state = session.state
 
+    if transcript and _is_stop_request(transcript):
+        session.state = ConversationState.COMPLETED
+        session.status = VoiceSessionStatus.abandoned
+        return "Understood. I will stop this survey now. Goodbye!"
+
     if state == ConversationState.INITIAL_GREETING:
         session.state = ConversationState.LANGUAGE_SELECTION
         return (
@@ -216,7 +260,7 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
         lang = _detect_language(transcript or "")
         session.language = lang
         session.state = ConversationState.PURPOSE_AND_CONSENT
-        lang_name = "Hindi" if lang == "hi-IN" else "English"
+        lang_name = _language_label(transcript or "", lang)
         return (
             f"Great, I will continue in {lang_name}. "
             "This survey will ask you a few questions. "
@@ -244,7 +288,9 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
             session.status = VoiceSessionStatus.completed
             return "Thank you for completing the survey. Your responses have been recorded. Goodbye!"
 
-        confirmation = _build_confirmation(transcript or "", q.question_text, session.language)
+        confirmation = _build_confirmation(
+            db, session, transcript or "", q.question_text, session.language
+        )
         session.state = ConversationState.ANSWER_CONFIRMATION
         return confirmation
 
@@ -280,9 +326,19 @@ def _detect_language(text: str) -> str:
     return DEFAULT_LANGUAGE
 
 
+def _language_label(text: str, language_code: str) -> str:
+    if re.search(r"(?<![\w])hinglish(?![\w])", text.lower()):
+        return "Hinglish"
+    return "Hindi" if language_code == "hi-IN" else "English"
+
+
 def _is_affirmative(text: str) -> bool:
     affirmatives = {"yes", "yeah", "yep", "sure", "ok", "okay", "haan", "ha", "correct", "right"}
     return any(word in text.lower() for word in affirmatives)
+
+
+def _is_stop_request(text: str) -> bool:
+    return re.search(r"(?<![\w])(?:stop|exit|quit)(?![\w])", text.lower()) is not None
 
 
 def _current_question(db: Session, session: VoiceSession):
@@ -303,8 +359,16 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
     session.state = ConversationState.ANSWER_CAPTURE
 
     try:
+        messages = _conversation_history(db, session)
+        messages.append({
+            "role": "user",
+            "content": (
+                "Use the conversation so far to keep a natural tone. Ask only this next "
+                f"configured survey question, without adding another question: {q.question_text}"
+            ),
+        })
         agent_text = generate_response(
-            messages=[{"role": "user", "content": f"Ask this question naturally: {q.question_text}"}],
+            messages=messages,
             system_prompt=SYSTEM_PROMPT,
         )
     except Exception:
@@ -314,19 +378,25 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
     return agent_text
 
 
-def _build_confirmation(answer: str, question: str, language: str) -> str:
+def _build_confirmation(
+    db: Session,
+    session: VoiceSession,
+    answer: str,
+    question: str,
+    language: str,
+) -> str:
     try:
+        messages = _conversation_history(db, session)
+        messages.append({
+            "role": "user",
+            "content": (
+                f"The current configured survey question is: '{question}'. "
+                f"The respondent answered: '{answer}'. Use the conversation so far, "
+                "confirm only this answer briefly, and ask if it is correct."
+            ),
+        })
         return generate_response(
-            messages=[
-                {
-                    "role": "user",
-                    "content": (
-                        f"The question was: '{question}'. "
-                        f"The respondent answered: '{answer}'. "
-                        "Confirm their answer briefly and ask if it is correct."
-                    ),
-                }
-            ],
+            messages=messages,
             system_prompt=SYSTEM_PROMPT,
         )
     except Exception:

@@ -89,6 +89,12 @@ def get_session(session_id: int, db: Session = Depends(get_db)):
     return _session_out(session)
 
 
+@router.post("/sessions/{session_id}/stop", response_model=SessionOut)
+def stop_session(session_id: int, db: Session = Depends(get_db)):
+    session = voice_service.stop_voice_session(db, session_id)
+    return _session_out(session)
+
+
 @router.post("/sessions/{session_id}/text")
 def text_turn(session_id: int, data: TextTurnRequest, db: Session = Depends(get_db)):
     """Process a text-based turn. Useful for testing without a microphone."""

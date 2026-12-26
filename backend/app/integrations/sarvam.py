@@ -2,9 +2,9 @@
 Sarvam AI integration.
 
 Wraps three Sarvam APIs:
-  - Saaras v2  : Speech-to-Text
-  - Bulbul v1  : Text-to-Speech
-  - Sarvam-2B  : LLM conversation
+  - Saaras v4                  : Speech-to-Text
+  - Bulbul v4 Flash            : Text-to-Speech
+  - Sarvam-105B Conversations  : LLM conversation
 
 All calls are replaceable via the service interface. If SARVAM_API_KEY is not
 set the client raises ConfigurationError immediately so the error surfaces
@@ -40,12 +40,12 @@ def _client() -> httpx.Client:
 
 
 def speech_to_text(audio_bytes: bytes, language_code: str = "en-IN") -> str:
-    """Convert audio bytes (WAV/WebM) to text using Sarvam Saaras v2."""
+    """Convert browser-recorded WebM audio to text using Sarvam speech-to-text."""
     with _client() as client:
         response = client.post(
             "/speech-to-text",
-            files={"file": ("audio.wav", audio_bytes, "audio/wav")},
-            data={"model": "saaras:v2", "language_code": language_code},
+            files={"file": ("audio.webm", audio_bytes, "audio/webm")},
+            data={"model": "saaras:v4", "language_code": language_code},
         )
         if response.status_code != 200:
             raise SarvamError(f"STT failed: {response.status_code} {response.text}")
@@ -53,28 +53,28 @@ def speech_to_text(audio_bytes: bytes, language_code: str = "en-IN") -> str:
 
 
 def generate_response(messages: list[dict], system_prompt: str) -> str:
-    """Generate a conversational response using Sarvam-2B LLM."""
+    """Generate a conversational response using Sarvam-105B Conversations."""
     with _client() as client:
         payload = {
-            "model": "sarvam-2b",
+            "model": "sarvam-105b-conversations",
             "messages": [{"role": "system", "content": system_prompt}] + messages,
             "temperature": 0.3,
             "max_tokens": 300,
         }
-        response = client.post("/chat/completions", json=payload)
+        response = client.post("/v2/chat/completions", json=payload)
         if response.status_code != 200:
             raise SarvamError(f"LLM failed: {response.status_code} {response.text}")
         return response.json()["choices"][0]["message"]["content"].strip()
 
 
 def text_to_speech(text: str, language_code: str = "en-IN") -> bytes:
-    """Convert text to speech audio using Sarvam Bulbul v1. Returns raw WAV bytes."""
+    """Convert text to speech audio using Sarvam Bulbul v4 Flash. Returns WAV bytes."""
     with _client() as client:
         payload = {
             "inputs": [text],
             "target_language_code": language_code,
-            "speaker": "meera",
-            "model": "bulbul:v1",
+            "speaker": "shubh_enhi_ads",
+            "model": "bulbul:v4-flash",
         }
         response = client.post("/text-to-speech", json=payload)
         if response.status_code != 200:
