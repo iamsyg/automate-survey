@@ -17,6 +17,7 @@ from app.api.surveys import router as surveys_router
 from app.api.respondents import router as respondents_router
 from app.api.questionnaires import router as questionnaires_router
 from app.api.calls import router as calls_router
+from app.api.voice import router as voice_router
 from app.core.database import get_session_local
 from app.services.call_service import process_due_calls
 
@@ -61,3 +62,4 @@ app.include_router(surveys_router)
 app.include_router(respondents_router)
 app.include_router(questionnaires_router)
 app.include_router(calls_router)
+app.include_router(voice_router)

@@ -5,6 +5,7 @@ const navItems = [
   { label: "Surveys", to: "/surveys" },
   { label: "Respondents", to: "/respondents" },
   { label: "Calls", to: "/calls" },
+  { label: "Voice Test", to: "/voice" },
   { label: "Review", to: "/review" },
 ];
 

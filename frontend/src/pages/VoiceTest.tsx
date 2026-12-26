@@ -1,0 +1,397 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { surveyService } from "../services/surveyService";
+import { voiceService } from "../services/voiceService";
+import type { Survey } from "../types/survey";
+import type { ConversationState, TurnResult, VoiceMessage, VoiceSession } from "../types/voice";
+
+type ConnectionStatus = "idle" | "connecting" | "connected" | "completed" | "error";
+
+const STATE_LABELS: Record<ConversationState, string> = {
+  INITIAL_GREETING: "Greeting",
+  LANGUAGE_SELECTION: "Language selection",
+  PURPOSE_AND_CONSENT: "Purpose & consent",
+  QUESTIONNAIRE: "Questionnaire",
+  ANSWER_CAPTURE: "Listening…",
+  ANSWER_CONFIRMATION: "Confirming answer",
+  COMPLETED: "Completed",
+};
+
+export default function VoiceTest() {
+  // Survey selection
+  const [surveys, setSurveys] = useState<Survey[]>([]);
+  const [surveyId, setSurveyId] = useState<number | "">("");
+
+  // Session
+  const [session, setSession] = useState<VoiceSession | null>(null);
+  const [messages, setMessages] = useState<VoiceMessage[]>([]);
+  const [state, setState] = useState<ConversationState>("INITIAL_GREETING");
+  const [status, setStatus] = useState<ConnectionStatus>("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  // Text fallback (testing without mic)
+  const [textInput, setTextInput] = useState("");
+  const [textSending, setTextSending] = useState(false);
+
+  // Microphone
+  const [micPermission, setMicPermission] = useState<"unknown" | "granted" | "denied">("unknown");
+  const [recording, setRecording] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+
+  // WebSocket
+  const wsRef = useRef<WebSocket | null>(null);
+
+  // Scroll
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    surveyService.list(1, 100).then((r) => setSurveys(r.items)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  // ── Start session ────────────────────────────────────────────────────────
+
+  async function startSession() {
+    if (!surveyId) return;
+    setError(null);
+    setStatus("connecting");
+    setMessages([]);
+
+    try {
+      const s = await voiceService.createSession(Number(surveyId));
+      setSession(s);
+      setState(s.state as ConversationState);
+      setMessages(s.messages as VoiceMessage[]);
+
+      // Open WebSocket
+      const ws = voiceService.openWebSocket(s.id);
+      wsRef.current = ws;
+
+      ws.onopen = () => setStatus("connected");
+
+      ws.onmessage = (event) => {
+        const result: TurnResult = JSON.parse(event.data);
+        handleTurnResult(result);
+      };
+
+      ws.onerror = () => {
+        setError("WebSocket connection error.");
+        setStatus("error");
+      };
+
+      ws.onclose = () => {
+        if (status !== "completed") setStatus("idle");
+      };
+
+      setStatus("connected");
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
+        "Failed to start session.";
+      setError(msg);
+      setStatus("error");
+    }
+  }
+
+  // ── Stop session ─────────────────────────────────────────────────────────
+
+  function stopSession() {
+    wsRef.current?.close();
+    wsRef.current = null;
+    mediaRecorderRef.current?.stop();
+    setRecording(false);
+    setStatus("idle");
+    setSession(null);
+    setMessages([]);
+  }
+
+  // ── Handle turn result ────────────────────────────────────────────────────
+
+  const handleTurnResult = useCallback((result: TurnResult) => {
+    setState(result.state);
+
+    if (result.error) {
+      setError(result.error);
+      setStatus("error");
+      return;
+    }
+
+    if (result.transcript) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "respondent",
+          content: result.transcript!,
+          question_key: null,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    }
+
+    if (result.agent_text) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: "agent",
+          content: result.agent_text,
+          question_key: null,
+          created_at: new Date().toISOString(),
+        },
+      ]);
+    }
+
+    if (result.agent_audio_b64) {
+      playAudio(result.agent_audio_b64);
+    }
+
+    if (result.completed) {
+      setStatus("completed");
+      wsRef.current?.close();
+    }
+  }, []);
+
+  // ── Audio playback ────────────────────────────────────────────────────────
+
+  function playAudio(b64: string) {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const blob = new Blob([bytes], { type: "audio/wav" });
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.play().catch(() => {});
+    audio.onended = () => URL.revokeObjectURL(url);
+  }
+
+  // ── Microphone ────────────────────────────────────────────────────────────
+
+  async function requestMic() {
+    try {
+      await navigator.mediaDevices.getUserMedia({ audio: true });
+      setMicPermission("granted");
+    } catch {
+      setMicPermission("denied");
+    }
+  }
+
+  async function startRecording() {
+    if (micPermission !== "granted") await requestMic();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      audioChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const buffer = await blob.arrayBuffer();
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(buffer);
+        }
+        stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setRecording(true);
+    } catch {
+      setError("Could not access microphone.");
+    }
+  }
+
+  function stopRecording() {
+    mediaRecorderRef.current?.stop();
+    setRecording(false);
+  }
+
+  // ── Text turn fallback ────────────────────────────────────────────────────
+
+  async function sendTextTurn() {
+    if (!session || !textInput.trim()) return;
+    setTextSending(true);
+    setError(null);
+    try {
+      const result = await voiceService.textTurn(session.id, textInput.trim());
+      setTextInput("");
+      handleTurnResult(result);
+    } catch {
+      setError("Failed to send message.");
+    } finally {
+      setTextSending(false);
+    }
+  }
+
+  // ── Render ────────────────────────────────────────────────────────────────
+
+  const isActive = status === "connected";
+
+  return (
+    <div className="max-w-2xl space-y-5">
+      <div>
+        <h2 className="text-xl font-semibold">Voice Test</h2>
+        <p className="text-sm text-gray-500 mt-1">
+          Browser-based voice conversation — no phone call required.
+        </p>
+      </div>
+
+      {/* Config */}
+      {status === "idle" && (
+        <div className="bg-white border border-gray-200 rounded-lg p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Survey</label>
+            <select
+              value={surveyId}
+              onChange={(e) => setSurveyId(Number(e.target.value) || "")}
+              className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Select a survey…</option>
+              {surveys.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {micPermission === "unknown" && (
+            <button
+              onClick={requestMic}
+              className="text-sm text-blue-600 hover:underline"
+            >
+              Grant microphone permission
+            </button>
+          )}
+          {micPermission === "denied" && (
+            <p className="text-sm text-yellow-600">
+              Microphone denied — you can still use the text input below.
+            </p>
+          )}
+          {micPermission === "granted" && (
+            <p className="text-sm text-green-600">✓ Microphone ready</p>
+          )}
+
+          <button
+            onClick={startSession}
+            disabled={!surveyId}
+            className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md hover:bg-blue-700 disabled:opacity-50"
+          >
+            Start Voice Session
+          </button>
+        </div>
+      )}
+
+      {/* Status bar */}
+      {status !== "idle" && (
+        <div className="flex items-center justify-between bg-white border border-gray-200 rounded-lg px-4 py-3">
+          <div className="flex items-center gap-3">
+            <span className={`h-2.5 w-2.5 rounded-full ${
+              status === "connected" ? "bg-green-500 animate-pulse" :
+              status === "completed" ? "bg-blue-500" :
+              status === "error" ? "bg-red-500" : "bg-gray-400"
+            }`} />
+            <span className="text-sm font-medium">
+              {status === "connecting" ? "Connecting…" :
+               status === "connected" ? STATE_LABELS[state] :
+               status === "completed" ? "Session completed" :
+               status === "error" ? "Error" : ""}
+            </span>
+          </div>
+          <button
+            onClick={stopSession}
+            className="text-xs text-red-600 hover:text-red-800 border border-red-200 rounded px-2 py-1"
+          >
+            End session
+          </button>
+        </div>
+      )}
+
+      {/* Error */}
+      {error && (
+        <p role="alert" className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+          {error}
+        </p>
+      )}
+
+      {/* Transcript */}
+      {messages.length > 0 && (
+        <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3 max-h-96 overflow-y-auto">
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              className={`flex ${m.role === "respondent" ? "justify-end" : "justify-start"}`}
+            >
+              <div className={`max-w-sm rounded-lg px-3 py-2 text-sm ${
+                m.role === "agent"
+                  ? "bg-blue-50 text-blue-900"
+                  : "bg-gray-100 text-gray-900"
+              }`}>
+                <p className="text-xs font-medium mb-1 opacity-60 capitalize">{m.role}</p>
+                <p>{m.content}</p>
+              </div>
+            </div>
+          ))}
+          <div ref={bottomRef} />
+        </div>
+      )}
+
+      {/* Controls */}
+      {isActive && (
+        <div className="space-y-3">
+          {/* Mic button */}
+          {micPermission === "granted" && (
+            <div className="flex justify-center">
+              <button
+                onMouseDown={startRecording}
+                onMouseUp={stopRecording}
+                onTouchStart={startRecording}
+                onTouchEnd={stopRecording}
+                disabled={recording}
+                className={`w-16 h-16 rounded-full text-white font-medium text-xs transition-all ${
+                  recording
+                    ? "bg-red-500 scale-110 shadow-lg"
+                    : "bg-blue-600 hover:bg-blue-700"
+                }`}
+              >
+                {recording ? "●" : "🎤"}
+              </button>
+              <p className="text-xs text-gray-400 mt-2 text-center">
+                {recording ? "Recording… release to send" : "Hold to speak"}
+              </p>
+            </div>
+          )}
+
+          {/* Text fallback */}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={textInput}
+              onChange={(e) => setTextInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") sendTextTurn(); }}
+              placeholder="Type a response (text fallback)…"
+              className="flex-1 border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              onClick={sendTextTurn}
+              disabled={textSending || !textInput.trim()}
+              className="px-3 py-2 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50"
+            >
+              {textSending ? "…" : "Send"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {status === "completed" && (
+        <button
+          onClick={stopSession}
+          className="px-4 py-2 bg-gray-100 border border-gray-300 text-gray-700 text-sm rounded-md hover:bg-gray-50"
+        >
+          Start a new session
+        </button>
+      )}
+    </div>
+  );
+}
