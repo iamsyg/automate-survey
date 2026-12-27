@@ -18,6 +18,7 @@ The LLM cannot invent or skip questions.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -29,6 +30,7 @@ from app.integrations.sarvam import (
     text_to_speech,
 )
 from app.models.questionnaire import Questionnaire
+from app.models.call import CallSession, CallStatus
 from app.models.voice_session import (
     ConversationMessage,
     ConversationState,
@@ -109,6 +111,11 @@ def stop_voice_session(db: Session, session_id: int) -> VoiceSession:
             MessageRole.agent,
             "This voice session was ended. Goodbye!",
         )
+        if session.call_session_id is not None:
+            call = db.get(CallSession, session.call_session_id)
+            if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
+                call.status = CallStatus.completed
+                call.completed_at = datetime.now(timezone.utc)
         db.commit()
     return get_voice_session(db, session_id)
 

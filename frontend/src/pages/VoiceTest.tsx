@@ -41,7 +41,7 @@ const STATE_LABELS: Record<ConversationState, string> = {
   COMPLETED: "Completed",
 };
 
-export default function VoiceTest() {
+export default function VoiceTest({ initialSession, inviteToken }: { initialSession?: VoiceSession; inviteToken?: string }) {
   // Survey selection
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [surveyId, setSurveyId] = useState<number | "">("");
@@ -87,6 +87,10 @@ export default function VoiceTest() {
     wsRef.current?.close();
   }, []);
 
+  useEffect(() => {
+    if (initialSession) connectSession(initialSession);
+  }, [initialSession]);
+
   // ── Start session ────────────────────────────────────────────────────────
 
   async function startSession() {
@@ -98,31 +102,7 @@ export default function VoiceTest() {
 
     try {
       const s = await voiceService.createSession(Number(surveyId));
-      setSession(s);
-      setState(s.state as ConversationState);
-      setMessages(s.messages as VoiceMessage[]);
-
-      // Open WebSocket
-      const ws = voiceService.openWebSocket(s.id);
-      wsRef.current = ws;
-
-      ws.onopen = () => setStatus("connected");
-
-      ws.onmessage = (event) => {
-        const result: TurnResult = JSON.parse(event.data);
-        handleTurnResult(result);
-      };
-
-      ws.onerror = () => {
-        setError("WebSocket connection error.");
-        setStatus("error");
-      };
-
-      ws.onclose = () => {
-        setStatus((current) => current === "completed" || current === "error" ? current : "idle");
-      };
-
-      setStatus("connected");
+      connectSession(s);
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { error?: string } } })?.response?.data?.error ??
@@ -137,8 +117,6 @@ export default function VoiceTest() {
   async function stopSession() {
     const activeSession = session;
     discardRecordingRef.current = true;
-    wsRef.current?.close();
-    wsRef.current = null;
     liveRecognitionRef.current?.stop();
     liveRecognitionRef.current = null;
     if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
@@ -147,11 +125,13 @@ export default function VoiceTest() {
     setLiveTranscript("");
     if (activeSession) {
       try {
-        await voiceService.stopSession(activeSession.id);
+        await voiceService.stopSession(activeSession.id, inviteToken);
       } catch {
         setError("The browser session ended, but the backend could not save its stopped status.");
       }
     }
+    wsRef.current?.close();
+    wsRef.current = null;
     setStatus("idle");
     setSession(null);
     setMessages([]);
@@ -205,6 +185,25 @@ export default function VoiceTest() {
       wsRef.current?.close();
     }
   }, []);
+
+  function connectSession(s: VoiceSession) {
+    setError(null);
+    setSession(s);
+    setState(s.state as ConversationState);
+    setMessages(s.messages as VoiceMessage[]);
+    setStatus("connecting");
+    const ws = voiceService.openWebSocket(s.id, inviteToken);
+    wsRef.current = ws;
+    ws.onopen = () => setStatus("connected");
+    ws.onmessage = (event) => handleTurnResult(JSON.parse(event.data) as TurnResult);
+    ws.onerror = () => {
+      setError("WebSocket connection error.");
+      setStatus("error");
+    };
+    ws.onclose = () => {
+      setStatus((current) => current === "completed" || current === "error" ? current : "idle");
+    };
+  }
 
   // ── Audio playback ────────────────────────────────────────────────────────
 
@@ -310,7 +309,7 @@ export default function VoiceTest() {
     setTextSending(true);
     setError(null);
     try {
-      const result = await voiceService.textTurn(session.id, textInput.trim());
+      const result = await voiceService.textTurn(session.id, textInput.trim(), inviteToken);
       setTextInput("");
       handleTurnResult(result);
     } catch {
@@ -336,7 +335,7 @@ export default function VoiceTest() {
       </div>
 
       {/* Config */}
-      {status === "idle" && (
+      {!initialSession && status === "idle" && (
         <div className="bg-white border border-gray-200 rounded-lg p-5 space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Survey</label>
@@ -436,6 +435,18 @@ export default function VoiceTest() {
       {/* Controls */}
       {isActive && (
         <div className="space-y-3">
+          {micPermission === "unknown" && (
+            <button
+              type="button"
+              onClick={requestMic}
+              className="rounded-md border border-blue-200 px-4 py-2 text-sm text-blue-700 hover:bg-blue-50"
+            >
+              Enable microphone
+            </button>
+          )}
+          {micPermission === "denied" && (
+            <p className="text-sm text-amber-700">Microphone access was denied. Allow it in your browser settings, or use text responses below.</p>
+          )}
           {/* Microphone controls */}
           {micPermission === "granted" && (
             <div className="space-y-2">

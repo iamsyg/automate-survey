@@ -11,25 +11,26 @@ export const voiceService = {
       .then((r) => r.data);
   },
 
-  getSession(sessionId: number): Promise<VoiceSession> {
+  getSession(sessionId: number, inviteToken?: string): Promise<VoiceSession> {
     return api
-      .get<VoiceSession>(`/api/voice/sessions/${sessionId}`)
+      .get<VoiceSession>(`/api/voice/sessions/${sessionId}`, { params: inviteToken ? { invite_token: inviteToken } : undefined })
       .then((r) => r.data);
   },
 
-  stopSession(sessionId: number): Promise<VoiceSession> {
+  stopSession(sessionId: number, inviteToken?: string): Promise<VoiceSession> {
     return api
-      .post<VoiceSession>(`/api/voice/sessions/${sessionId}/stop`)
+      .post<VoiceSession>(`/api/voice/sessions/${sessionId}/stop`, null, { params: inviteToken ? { invite_token: inviteToken } : undefined })
       .then((r) => r.data);
   },
 
-  textTurn(sessionId: number, text: string): Promise<TurnResult> {
+  textTurn(sessionId: number, text: string, inviteToken?: string): Promise<TurnResult> {
     return api
-      .post<TurnResult>(`/api/voice/sessions/${sessionId}/text`, { text })
+      .post<TurnResult>(`/api/voice/sessions/${sessionId}/text`, { text, invite_token: inviteToken })
       .then((r) => r.data);
   },
 
-  openWebSocket(sessionId: number): WebSocket {
-    return new WebSocket(`${WS_BASE}/api/voice/sessions/${sessionId}/ws`);
+  openWebSocket(sessionId: number, inviteToken?: string): WebSocket {
+    const token = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
+    return new WebSocket(`${WS_BASE}/api/voice/sessions/${sessionId}/ws${token}`);
   },
 };

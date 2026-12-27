@@ -14,8 +14,10 @@ WebSocket:
 
 import base64
 import json
+import secrets
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -26,6 +28,7 @@ from app.models.voice_session import (
     MessageRole,
     VoiceSession,
 )
+from app.models.call import CallSession, CallStatus
 from app.services import voice_service
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
@@ -39,6 +42,7 @@ class CreateSessionRequest(BaseModel):
 
 class TextTurnRequest(BaseModel):
     text: str
+    invite_token: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -55,6 +59,7 @@ class SessionOut(BaseModel):
     id: int
     survey_id: int
     questionnaire_id: int
+    call_session_id: int | None
     language: str
     state: str
     current_question_index: int
@@ -84,13 +89,16 @@ def create_session(data: CreateSessionRequest, db: Session = Depends(get_db)):
 
 
 @router.get("/sessions/{session_id}", response_model=SessionOut)
-def get_session(session_id: int, db: Session = Depends(get_db)):
+def get_session(session_id: int, invite_token: str | None = Query(default=None), db: Session = Depends(get_db)):
     session = voice_service.get_voice_session(db, session_id)
+    _validate_invite_access(db, session, invite_token)
     return _session_out(session)
 
 
 @router.post("/sessions/{session_id}/stop", response_model=SessionOut)
-def stop_session(session_id: int, db: Session = Depends(get_db)):
+def stop_session(session_id: int, invite_token: str | None = Query(default=None), db: Session = Depends(get_db)):
+    session = voice_service.get_voice_session(db, session_id)
+    _validate_invite_access(db, session, invite_token)
     session = voice_service.stop_voice_session(db, session_id)
     return _session_out(session)
 
@@ -99,6 +107,7 @@ def stop_session(session_id: int, db: Session = Depends(get_db)):
 def text_turn(session_id: int, data: TextTurnRequest, db: Session = Depends(get_db)):
     """Process a text-based turn. Useful for testing without a microphone."""
     session = voice_service.get_voice_session(db, session_id)
+    _validate_invite_access(db, session, data.invite_token)
     result = voice_service.process_turn(db, session, audio_bytes=None, text_input=data.text)
     audio_b64 = base64.b64encode(result["agent_audio"]).decode() if result.get("agent_audio") else None
     return {
@@ -114,22 +123,26 @@ def text_turn(session_id: int, data: TextTurnRequest, db: Session = Depends(get_
 # ── WebSocket endpoint ────────────────────────────────────────────────────────
 
 @router.websocket("/sessions/{session_id}/ws")
-async def voice_websocket(session_id: int, websocket: WebSocket, db: Session = Depends(get_db)):
+async def voice_websocket(
+    session_id: int,
+    websocket: WebSocket,
+    invite_token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
     await websocket.accept()
+    session = None
     try:
         session = voice_service.get_voice_session(db, session_id)
-
-        # Send the existing greeting message immediately on connect
-        if session.messages:
-            first_msg = session.messages[0]
-            await websocket.send_text(json.dumps({
-                "state": session.state,
-                "agent_text": first_msg.content,
-                "agent_audio_b64": None,
-                "transcript": None,
-                "completed": session.state == ConversationState.COMPLETED,
-                "error": None,
-            }))
+        _validate_invite_access(db, session, invite_token)
+        if session.call_session_id is not None:
+            call = db.get(CallSession, session.call_session_id)
+            if call is None or call.status not in {CallStatus.accepted, CallStatus.in_progress}:
+                await websocket.close(code=1008)
+                return
+            if call.status == CallStatus.accepted:
+                call.status = CallStatus.in_progress
+                call.started_at = datetime.now(timezone.utc)
+                db.commit()
 
         while True:
             # Receive audio bytes from client
@@ -182,15 +195,36 @@ async def voice_websocket(session_id: int, websocket: WebSocket, db: Session = D
             }))
 
             if result["completed"] or result["error"]:
+                if session.call_session_id is not None:
+                    call = db.get(CallSession, session.call_session_id)
+                    if call and call.status == CallStatus.in_progress:
+                        call.status = CallStatus.failed if result["error"] else CallStatus.completed
+                        call.failure_reason = result["error"]
+                        call.completed_at = datetime.now(timezone.utc)
+                        db.commit()
                 break
 
     except WebSocketDisconnect:
-        pass
+        if session is not None and session.call_session_id is not None:
+            call = db.get(CallSession, session.call_session_id)
+            if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
+                call.status = CallStatus.failed
+                call.failure_reason = "The respondent browser session disconnected unexpectedly."
+                call.completed_at = datetime.now(timezone.utc)
+                db.commit()
     except Exception as exc:
         try:
             await websocket.send_text(json.dumps({"error": str(exc), "completed": False}))
         except Exception:
             pass
+
+
+def _validate_invite_access(db: Session, session: VoiceSession, invite_token: str | None) -> None:
+    if session.call_session_id is None:
+        return
+    call = db.get(CallSession, session.call_session_id)
+    if call is None or invite_token is None or not secrets.compare_digest(call.invite_token, invite_token):
+        raise HTTPException(status_code=403, detail="A valid browser invitation token is required.")
 
 
 # ── Helper ────────────────────────────────────────────────────────────────────
@@ -200,6 +234,7 @@ def _session_out(session: VoiceSession) -> dict:
         "id": session.id,
         "survey_id": session.survey_id,
         "questionnaire_id": session.questionnaire_id,
+        "call_session_id": session.call_session_id,
         "language": session.language,
         "state": session.state,
         "current_question_index": session.current_question_index,

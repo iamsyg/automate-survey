@@ -9,6 +9,7 @@ import SurveyDetail from "./pages/surveys/SurveyDetail";
 import QuestionnairePreview from "./pages/surveys/QuestionnairePreview";
 import Calls from "./pages/Calls";
 import VoiceTest from "./pages/VoiceTest";
+import RespondentSession from "./pages/RespondentSession";
 
 export default function App() {
   return (
@@ -29,6 +30,7 @@ export default function App() {
         <Route path="/voice" element={<VoiceTest />} />
         <Route path="/review" element={<Placeholder />} />
       </Route>
+      <Route path="/respond/:token" element={<RespondentSession />} />
     </Routes>
   );
 }
