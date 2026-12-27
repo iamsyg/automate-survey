@@ -11,7 +11,7 @@ type Modal =
   | { type: "edit_respondent"; respondent: Respondent }
   | { type: "add_group" }
   | { type: "assign_member"; groupId: number }
-  | { type: "test_call"; respondent: Respondent }
+  | { type: "browser_session"; respondent: Respondent }
   | null;
 
 export default function SurveyRespondents() {
@@ -26,11 +26,12 @@ export default function SurveyRespondents() {
   const [modal, setModal] = useState<Modal>(null);
   const [historyRespondentId, setHistoryRespondentId] = useState<number | null>(null);
 
-  // Test-call state
-  const [testCallConsent, setTestCallConsent] = useState(false);
+  // Browser-session scheduling state
+  const [testCallScheduledAt, setTestCallScheduledAt] = useState("");
   const [testCallSubmitting, setTestCallSubmitting] = useState(false);
   const [testCallError, setTestCallError] = useState<string | null>(null);
   const [testCallSuccess, setTestCallSuccess] = useState<string | null>(null);
+  const [sessionInviteLink, setSessionInviteLink] = useState<string | null>(null);
 
   // Group form state
   const [groupName, setGroupName] = useState("");
@@ -123,32 +124,28 @@ export default function SurveyRespondents() {
     }
   }
 
-  async function handleTestCall(e: React.FormEvent) {
+  async function handleBrowserSession(e: React.FormEvent) {
     e.preventDefault();
-    if (modal?.type !== "test_call") return;
+    if (modal?.type !== "browser_session") return;
     setTestCallError(null);
     setTestCallSuccess(null);
-    if (!testCallConsent) { setTestCallError("Confirm that the respondent explicitly consented to this call."); return; }
+    if (!testCallScheduledAt) { setTestCallError("Choose a date and time for the browser session."); return; }
     setTestCallSubmitting(true);
-    let callId: number | null = null;
     try {
       const call = await callService.create({
         survey_id: surveyId,
         respondent_id: modal.respondent.id,
         call_type: "survey",
-        // Keep a short scheduling window so the normal dispatcher cannot race
-        // the explicit one-off test-call request.
-        scheduled_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        scheduled_at: new Date(testCallScheduledAt).toISOString(),
       });
-      callId = call.id;
-      const result = await callService.testCall(call.id);
-      setTestCallSuccess(`Twilio call started (ID: ${result.call_id}).`);
-      setTestCallConsent(false);
+      const link = `${window.location.origin}/respond/${call.invite_token}`;
+      setSessionInviteLink(link);
+      setTestCallSuccess(`Browser session scheduled (ID: ${call.id}). Share the invitation link with the respondent.`);
+      setTestCallScheduledAt("");
       load();
     } catch (err: unknown) {
-      if (callId !== null) await callService.cancel(callId).catch(() => undefined);
       const data = (err as { response?: { data?: { error?: string; detail?: string } } })?.response?.data;
-      setTestCallError(data?.error ?? (typeof data?.detail === "string" ? data.detail : "Failed to start the Twilio test call."));
+      setTestCallError(data?.error ?? (typeof data?.detail === "string" ? data.detail : "Failed to schedule the browser session."));
     } finally {
       setTestCallSubmitting(false);
     }
@@ -201,9 +198,9 @@ export default function SurveyRespondents() {
                     <td className="px-4 py-2 text-right space-x-3">
                       <button onClick={() => setHistoryRespondentId(historyRespondentId === r.id ? null : r.id)} className="text-xs text-blue-600 hover:text-blue-800">Call history</button>
                       <button
-                        onClick={() => { setTestCallError(null); setTestCallSuccess(null); setTestCallConsent(false); setModal({ type: "test_call", respondent: r }); }}
+                        onClick={() => { setTestCallError(null); setTestCallSuccess(null); setSessionInviteLink(null); setTestCallScheduledAt(""); setModal({ type: "browser_session", respondent: r }); }}
                         className="text-xs text-green-600 hover:text-green-800"
-                      >Test call</button>
+                      >Schedule session</button>
                       <button
                         onClick={() => setModal({ type: "edit_respondent", respondent: r })}
                         className="text-xs text-gray-500 hover:text-blue-600"
@@ -385,15 +382,15 @@ export default function SurveyRespondents() {
               </>
             )}
 
-            {/* Test Call */}
-            {modal.type === "test_call" && (
+            {/* Browser Session */}
+            {modal.type === "browser_session" && (
               <>
-                <h3 className="font-semibold mb-1">Place Twilio Test Call</h3>
+                <h3 className="font-semibold mb-1">Schedule Browser Session</h3>
                 <p className="text-sm text-gray-500 mb-4">
                   Respondent: <strong>{modal.respondent.full_name}</strong> — {modal.respondent.phone_number}
                 </p>
                 <p className="text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded px-3 py-2 mb-4">
-                  This starts a real outbound call. Trial accounts can call only numbers verified in Twilio.
+                  This session happens in the respondent's browser. Share the private invitation link below so they can open it before the scheduled time.
                 </p>
                 {testCallError && (
                   <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2 mb-3">{testCallError}</p>
@@ -401,15 +398,15 @@ export default function SurveyRespondents() {
                 {testCallSuccess && (
                   <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2 mb-3">{testCallSuccess}</p>
                 )}
-                <form onSubmit={handleTestCall} className="space-y-4">
-                  <label className="flex items-start gap-2 text-sm text-gray-700">
-                    <input type="checkbox" checked={testCallConsent} onChange={(e) => setTestCallConsent(e.target.checked)} className="mt-1" />
-                    <span>I confirm the respondent explicitly agreed to receive this call at the listed number.</span>
+                {sessionInviteLink && <p className="break-all rounded border border-gray-200 bg-gray-50 p-2 text-xs text-blue-700">{sessionInviteLink}</p>}
+                <form onSubmit={handleBrowserSession} className="space-y-4">
+                  <label className="block text-sm font-medium text-gray-700">Scheduled date and time
+                    <input type="datetime-local" value={testCallScheduledAt} onChange={(e) => setTestCallScheduledAt(e.target.value)} className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2 text-sm" />
                   </label>
                   <div className="flex gap-3 pt-1">
-                    <button type="submit" disabled={testCallSubmitting || !testCallConsent}
+                    <button type="submit" disabled={testCallSubmitting || !testCallScheduledAt}
                       className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 disabled:opacity-50">
-                      {testCallSubmitting ? "Starting call…" : "Place test call"}
+                      {testCallSubmitting ? "Scheduling…" : "Schedule browser session"}
                     </button>
                     <button type="button" onClick={() => setModal(null)}
                       className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50">

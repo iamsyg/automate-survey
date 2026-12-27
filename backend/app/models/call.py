@@ -1,4 +1,5 @@
 import enum
+import secrets
 from datetime import datetime
 
 from sqlalchemy import (
@@ -23,8 +24,9 @@ class CallType(str, enum.Enum):
 
 class CallStatus(str, enum.Enum):
     scheduled = "scheduled"
-    initiated = "initiated"
-    ringing = "ringing"
+    available = "available"
+    accepted = "accepted"
+    declined = "declined"
     in_progress = "in_progress"
     completed = "completed"
     failed = "failed"
@@ -56,11 +58,13 @@ class CallSession(Base):
         SAEnum(CallType, name="calltype"), nullable=False
     )
     scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    invite_token: Mapped[str] = mapped_column(
+        String(64), nullable=False, unique=True, index=True,
+        default=lambda: secrets.token_urlsafe(32),
+    )
     status: Mapped[CallStatus] = mapped_column(
         SAEnum(CallStatus, name="callstatus"), nullable=False, default=CallStatus.scheduled
     )
-    provider: Mapped[str] = mapped_column(String(50), nullable=False, default="mock")
-    provider_call_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)

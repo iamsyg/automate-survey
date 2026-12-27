@@ -22,6 +22,7 @@ export interface VoiceSession {
   id: number;
   survey_id: number;
   questionnaire_id: number;
+  call_session_id: number | null;
   language: string;
   state: ConversationState;
   current_question_index: number;

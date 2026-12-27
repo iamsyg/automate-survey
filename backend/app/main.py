@@ -18,20 +18,20 @@ from app.api.respondents import router as respondents_router
 from app.api.questionnaires import router as questionnaires_router
 from app.api.calls import router as calls_router
 from app.api.voice import router as voice_router
-from app.api.twilio_webhooks import router as twilio_router
+from app.api.browser_sessions import router as browser_sessions_router
 from app.core.database import get_session_local
-from app.services.call_service import process_due_calls
+from app.services.call_service import process_due_browser_sessions
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     scheduler = BackgroundScheduler(timezone="UTC")
     scheduler.add_job(
-        process_due_calls,
+        process_due_browser_sessions,
         "interval",
         seconds=5,
         args=[get_session_local()],
-        id="process_due_calls",
+        id="process_due_browser_sessions",
         max_instances=1,
         coalesce=True,
     )
@@ -64,4 +64,4 @@ app.include_router(respondents_router)
 app.include_router(questionnaires_router)
 app.include_router(calls_router)
 app.include_router(voice_router)
-app.include_router(twilio_router)
+app.include_router(browser_sessions_router)

@@ -32,9 +32,8 @@ class CallResponse(BaseModel):
     respondent_group_id: int | None
     call_type: CallType
     scheduled_at: datetime
+    invite_token: str
     status: CallStatus
-    provider: str
-    provider_call_id: str | None
     started_at: datetime | None
     completed_at: datetime | None
     duration_seconds: int | None

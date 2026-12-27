@@ -60,8 +60,6 @@ pytest tests/
 
 Compose supplies the connection and API URLs for the full-stack setup. For
 running services outside Docker, the examples are in `backend/.env.example` and
-`frontend/.env.example`. To enable Twilio, set `TWILIO_ACCOUNT_SID`,
-`TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, and `TWILIO_NGROK_URL` in
-`backend/.env`; the public HTTPS URL must route to the backend on port 8000.
-Twilio trial accounts can call only verified destination numbers. The respondent
-page's test-call action requires the operator to confirm respondent consent.
+`frontend/.env.example`. Scheduled survey sessions run in respondents' browsers.
+Use the invite link shown in call history to open the respondent session page;
+the respondent must keep that page open for its incoming-session notification.

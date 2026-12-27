@@ -5,17 +5,25 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.call import CallSession, CallStatus
-from app.models.respondent import Respondent, RespondentGroup, RespondentGroupMember
+from app.models.respondent import Respondent, RespondentGroup
 from app.models.survey import Survey
 from app.schemas.call import CallCreate
-from app.integrations.twilio_client import TwilioUncertainError
-from app.services.call_provider import get_call_provider, is_twilio_configured
 
 
 def _get_call_or_404(db: Session, call_id: int) -> CallSession:
     call = db.get(CallSession, call_id)
     if call is None:
-        raise HTTPException(status_code=404, detail=f"Call {call_id} not found")
+        raise HTTPException(status_code=404, detail=f"Session {call_id} not found")
+    return call
+
+
+def get_by_invite_token(db: Session, token: str, *, lock: bool = False) -> CallSession:
+    query = select(CallSession).where(CallSession.invite_token == token)
+    if lock:
+        query = query.with_for_update()
+    call = db.execute(query).scalar_one_or_none()
+    if call is None:
+        raise HTTPException(status_code=404, detail="Browser session invitation not found.")
     return call
 
 
@@ -40,10 +48,7 @@ def create_call(db: Session, data: CallCreate) -> CallSession:
                 detail="The selected group must belong to the selected survey.",
             )
 
-    provider_name = "twilio" if is_twilio_configured() else "mock"
-    call = CallSession(
-        **data.model_dump(), status=CallStatus.scheduled, provider=provider_name
-    )
+    call = CallSession(**data.model_dump(), status=CallStatus.scheduled)
     db.add(call)
     db.commit()
     db.refresh(call)
@@ -72,93 +77,36 @@ def get_call(db: Session, call_id: int) -> CallSession:
 
 def cancel_call(db: Session, call_id: int) -> CallSession:
     call = _get_call_or_404(db, call_id)
-    if call.status != CallStatus.scheduled:
+    if call.status not in {CallStatus.scheduled, CallStatus.available}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Only scheduled calls can be cancelled.",
+            detail="Only a scheduled or available browser session can be cancelled.",
         )
     call.status = CallStatus.cancelled
+    call.completed_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(call)
     return call
 
 
-def process_due_calls(session_factory) -> int:
-    """Atomically claim due rows, then dispatch each claimed call once."""
-    claimed: list[CallSession] = []
+def process_due_browser_sessions(session_factory) -> int:
+    """Publish due sessions once so invitation pages can notify respondents."""
     db = session_factory()
     try:
-        due_calls = db.execute(
+        due = db.execute(
             select(CallSession)
             .where(
                 CallSession.status == CallStatus.scheduled,
                 CallSession.scheduled_at <= datetime.now(timezone.utc),
             )
             .order_by(CallSession.scheduled_at, CallSession.id)
-            .limit(50)
+            .limit(100)
             .with_for_update(skip_locked=True)
         ).scalars().all()
-        for call in due_calls:
-            call.status = CallStatus.initiated
-            claimed.append(call)
-        claimed_ids = [call.id for call in claimed]
+        for call in due:
+            call.status = CallStatus.available
+        count = len(due)
         db.commit()
+        return count
     finally:
         db.close()
-
-    provider = get_call_provider()
-    for call_id in claimed_ids:
-        db = session_factory()
-        try:
-            call = db.get(CallSession, call_id)
-            if call is None or call.status != CallStatus.initiated:
-                continue
-            try:
-                # Resolve phone number for Twilio calls
-                to_number: str | None = None
-                if call.respondent_id is not None:
-                    db2 = session_factory()
-                    try:
-                        respondent = db2.get(Respondent, call.respondent_id)
-                        to_number = respondent.phone_number if respondent else None
-                    finally:
-                        db2.close()
-                elif call.respondent_group_id is not None and call.provider == "twilio":
-                    primary = db.execute(
-                        select(Respondent)
-                        .join(RespondentGroupMember, RespondentGroupMember.respondent_id == Respondent.id)
-                        .where(
-                            RespondentGroupMember.group_id == call.respondent_group_id,
-                            RespondentGroupMember.is_primary.is_(True),
-                        )
-                    ).scalar_one_or_none()
-                    if primary is None:
-                        raise ValueError("Twilio group calls require a primary respondent contact.")
-                    to_number = primary.phone_number
-                provider_call_id = provider.initiate(call.id, to_number)
-                # The provider call can report status before the create request
-                # returns. Refresh before writing so a callback's final status
-                # is not overwritten by this scheduler.
-                db.refresh(call)
-                call.provider_call_id = provider_call_id
-                # The mock provider represents a successful call without placing a real call.
-                # Twilio calls stay in_progress until the status webhook updates them.
-                if call.provider == "mock":
-                    call.status = CallStatus.completed
-                    call.started_at = datetime.now(timezone.utc)
-                    call.completed_at = datetime.now(timezone.utc)
-                elif call.status == CallStatus.initiated:
-                    call.status = CallStatus.ringing
-            except Exception as exc:
-                if isinstance(exc, TwilioUncertainError):
-                    call.status = CallStatus.initiated
-                    call.failure_reason = str(exc)[:2000]
-                    db.commit()
-                    continue
-                call.status = CallStatus.failed
-                call.failure_reason = str(exc)[:2000]
-                call.completed_at = datetime.now(timezone.utc)
-            db.commit()
-        finally:
-            db.close()
-    return len(claimed_ids)
