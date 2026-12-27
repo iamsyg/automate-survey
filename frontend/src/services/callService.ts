@@ -14,4 +14,10 @@ export const callService = {
   cancel(id: number): Promise<CallSession> {
     return api.post<CallSession>(`/api/calls/${id}/cancel`).then((r) => r.data);
   },
+  testCall(id: number): Promise<{ call_id: number; provider_call_id: string; status: string }> {
+    return api.post(`/api/twilio/test-call`, { call_session_id: id, consent_confirmed: true }).then((r) => r.data);
+  },
+  transcript(id: number): Promise<Array<{ id: number; role: string; content: string; created_at: string }>> {
+    return api.get(`/api/calls/${id}/transcript`).then((r) => r.data);
+  },
 };

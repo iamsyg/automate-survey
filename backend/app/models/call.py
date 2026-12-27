@@ -73,3 +73,9 @@ class CallSession(Base):
     respondent_group: Mapped["RespondentGroup | None"] = relationship(
         back_populates="call_sessions"
     )
+
+    @property
+    def duration_seconds(self) -> int | None:
+        if self.started_at is None or self.completed_at is None:
+            return None
+        return max(0, int((self.completed_at - self.started_at).total_seconds()))
