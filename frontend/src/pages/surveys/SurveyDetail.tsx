@@ -4,9 +4,10 @@ import { surveyService } from "../../services/surveyService";
 import type { Survey } from "../../types/survey";
 import StatusBadge from "../../components/StatusBadge";
 import SurveyRespondents from "./SurveyRespondents";
+import SurveyResponses from "./SurveyResponses";
 import CallHistory from "../../components/CallHistory";
 
-type Tab = "details" | "respondents";
+type Tab = "details" | "respondents" | "responses";
 
 export default function SurveyDetail() {
   const { id } = useParams<{ id: string }>();
@@ -73,7 +74,7 @@ export default function SurveyDetail() {
 
       {/* Tabs */}
       <div className="flex border-b border-gray-200 mb-5">
-        {(["details", "respondents"] as Tab[]).map((t) => (
+        {(["details", "respondents", "responses"] as Tab[]).map((t) => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-4 py-2 text-sm font-medium capitalize border-b-2 -mb-px transition-colors ${
               tab === t
@@ -102,6 +103,9 @@ export default function SurveyDetail() {
 
       {/* Respondents tab */}
       {tab === "respondents" && <SurveyRespondents />}
+
+      {/* Responses tab */}
+      {tab === "responses" && <SurveyResponses />}
     </div>
   );
 }
