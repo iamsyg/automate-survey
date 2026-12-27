@@ -37,5 +37,6 @@ class CallResponse(BaseModel):
     provider_call_id: str | None
     started_at: datetime | None
     completed_at: datetime | None
+    duration_seconds: int | None
     failure_reason: str | None
     created_at: datetime

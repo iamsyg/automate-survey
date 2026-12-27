@@ -27,7 +27,7 @@ export default function SurveyRespondents() {
   const [historyRespondentId, setHistoryRespondentId] = useState<number | null>(null);
 
   // Test-call state
-  const [testCallScheduledAt, setTestCallScheduledAt] = useState("");
+  const [testCallConsent, setTestCallConsent] = useState(false);
   const [testCallSubmitting, setTestCallSubmitting] = useState(false);
   const [testCallError, setTestCallError] = useState<string | null>(null);
   const [testCallSuccess, setTestCallSuccess] = useState<string | null>(null);
@@ -128,20 +128,27 @@ export default function SurveyRespondents() {
     if (modal?.type !== "test_call") return;
     setTestCallError(null);
     setTestCallSuccess(null);
-    if (!testCallScheduledAt) { setTestCallError("Select a date and time."); return; }
+    if (!testCallConsent) { setTestCallError("Confirm that the respondent explicitly consented to this call."); return; }
     setTestCallSubmitting(true);
+    let callId: number | null = null;
     try {
       const call = await callService.create({
         survey_id: surveyId,
         respondent_id: modal.respondent.id,
         call_type: "survey",
-        scheduled_at: new Date(testCallScheduledAt).toISOString(),
+        // Keep a short scheduling window so the normal dispatcher cannot race
+        // the explicit one-off test-call request.
+        scheduled_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
       });
-      setTestCallSuccess(`Call scheduled (ID: ${call.id}). It will be initiated automatically when due.`);
-      setTestCallScheduledAt("");
+      callId = call.id;
+      const result = await callService.testCall(call.id);
+      setTestCallSuccess(`Twilio call started (ID: ${result.call_id}).`);
+      setTestCallConsent(false);
+      load();
     } catch (err: unknown) {
+      if (callId !== null) await callService.cancel(callId).catch(() => undefined);
       const data = (err as { response?: { data?: { error?: string; detail?: string } } })?.response?.data;
-      setTestCallError(data?.error ?? (typeof data?.detail === "string" ? data.detail : "Failed to schedule call."));
+      setTestCallError(data?.error ?? (typeof data?.detail === "string" ? data.detail : "Failed to start the Twilio test call."));
     } finally {
       setTestCallSubmitting(false);
     }
@@ -194,7 +201,7 @@ export default function SurveyRespondents() {
                     <td className="px-4 py-2 text-right space-x-3">
                       <button onClick={() => setHistoryRespondentId(historyRespondentId === r.id ? null : r.id)} className="text-xs text-blue-600 hover:text-blue-800">Call history</button>
                       <button
-                        onClick={() => { setTestCallError(null); setTestCallSuccess(null); setTestCallScheduledAt(""); setModal({ type: "test_call", respondent: r }); }}
+                        onClick={() => { setTestCallError(null); setTestCallSuccess(null); setTestCallConsent(false); setModal({ type: "test_call", respondent: r }); }}
                         className="text-xs text-green-600 hover:text-green-800"
                       >Test call</button>
                       <button
@@ -381,13 +388,12 @@ export default function SurveyRespondents() {
             {/* Test Call */}
             {modal.type === "test_call" && (
               <>
-                <h3 className="font-semibold mb-1">Schedule Test Call</h3>
+                <h3 className="font-semibold mb-1">Place Twilio Test Call</h3>
                 <p className="text-sm text-gray-500 mb-4">
                   Respondent: <strong>{modal.respondent.full_name}</strong> — {modal.respondent.phone_number}
                 </p>
                 <p className="text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded px-3 py-2 mb-4">
-                  For Twilio calls, the number must be verified in your Twilio console (trial accounts).
-                  Without Twilio configured, the mock provider will mark the call as completed automatically.
+                  This starts a real outbound call. Trial accounts can call only numbers verified in Twilio.
                 </p>
                 {testCallError && (
                   <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2 mb-3">{testCallError}</p>
@@ -396,21 +402,14 @@ export default function SurveyRespondents() {
                   <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded px-3 py-2 mb-3">{testCallSuccess}</p>
                 )}
                 <form onSubmit={handleTestCall} className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Scheduled date and time <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="datetime-local"
-                      value={testCallScheduledAt}
-                      onChange={(e) => setTestCallScheduledAt(e.target.value)}
-                      className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
+                  <label className="flex items-start gap-2 text-sm text-gray-700">
+                    <input type="checkbox" checked={testCallConsent} onChange={(e) => setTestCallConsent(e.target.checked)} className="mt-1" />
+                    <span>I confirm the respondent explicitly agreed to receive this call at the listed number.</span>
+                  </label>
                   <div className="flex gap-3 pt-1">
-                    <button type="submit" disabled={testCallSubmitting}
+                    <button type="submit" disabled={testCallSubmitting || !testCallConsent}
                       className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-md hover:bg-green-700 disabled:opacity-50">
-                      {testCallSubmitting ? "Scheduling…" : "Schedule Call"}
+                      {testCallSubmitting ? "Starting call…" : "Place test call"}
                     </button>
                     <button type="button" onClick={() => setModal(null)}
                       className="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-md hover:bg-gray-50">

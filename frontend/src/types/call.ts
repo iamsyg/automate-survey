@@ -13,6 +13,7 @@ export interface CallSession {
   provider_call_id: string | null;
   started_at: string | null;
   completed_at: string | null;
+  duration_seconds: number | null;
   failure_reason: string | null;
   created_at: string;
 }

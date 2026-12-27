@@ -67,11 +67,14 @@ SYSTEM_PROMPT = (
 
 # ── Session creation ─────────────────────────────────────────────────────────
 
-def create_voice_session(db: Session, survey_id: int) -> VoiceSession:
+def create_voice_session(
+    db: Session, survey_id: int, call_session_id: int | None = None
+) -> VoiceSession:
     questionnaire = get_survey_questionnaire(db, survey_id)
     session = VoiceSession(
         survey_id=survey_id,
         questionnaire_id=questionnaire.id,
+        call_session_id=call_session_id,
         state=ConversationState.INITIAL_GREETING,
         current_question_index=0,
         status=VoiceSessionStatus.active,

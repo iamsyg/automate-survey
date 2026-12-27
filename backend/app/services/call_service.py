@@ -5,9 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.call import CallSession, CallStatus
-from app.models.respondent import Respondent, RespondentGroup
+from app.models.respondent import Respondent, RespondentGroup, RespondentGroupMember
 from app.models.survey import Survey
 from app.schemas.call import CallCreate
+from app.integrations.twilio_client import TwilioUncertainError
 from app.services.call_provider import get_call_provider, is_twilio_configured
 
 
@@ -99,7 +100,6 @@ def process_due_calls(session_factory) -> int:
         ).scalars().all()
         for call in due_calls:
             call.status = CallStatus.initiated
-            call.started_at = datetime.now(timezone.utc)
             claimed.append(call)
         claimed_ids = [call.id for call in claimed]
         db.commit()
@@ -123,15 +123,38 @@ def process_due_calls(session_factory) -> int:
                         to_number = respondent.phone_number if respondent else None
                     finally:
                         db2.close()
-                call.provider_call_id = provider.initiate(call.id, to_number)
+                elif call.respondent_group_id is not None and call.provider == "twilio":
+                    primary = db.execute(
+                        select(Respondent)
+                        .join(RespondentGroupMember, RespondentGroupMember.respondent_id == Respondent.id)
+                        .where(
+                            RespondentGroupMember.group_id == call.respondent_group_id,
+                            RespondentGroupMember.is_primary.is_(True),
+                        )
+                    ).scalar_one_or_none()
+                    if primary is None:
+                        raise ValueError("Twilio group calls require a primary respondent contact.")
+                    to_number = primary.phone_number
+                provider_call_id = provider.initiate(call.id, to_number)
+                # The provider call can report status before the create request
+                # returns. Refresh before writing so a callback's final status
+                # is not overwritten by this scheduler.
+                db.refresh(call)
+                call.provider_call_id = provider_call_id
                 # The mock provider represents a successful call without placing a real call.
                 # Twilio calls stay in_progress until the status webhook updates them.
                 if call.provider == "mock":
                     call.status = CallStatus.completed
+                    call.started_at = datetime.now(timezone.utc)
                     call.completed_at = datetime.now(timezone.utc)
-                else:
+                elif call.status == CallStatus.initiated:
                     call.status = CallStatus.ringing
             except Exception as exc:
+                if isinstance(exc, TwilioUncertainError):
+                    call.status = CallStatus.initiated
+                    call.failure_reason = str(exc)[:2000]
+                    db.commit()
+                    continue
                 call.status = CallStatus.failed
                 call.failure_reason = str(exc)[:2000]
                 call.completed_at = datetime.now(timezone.utc)

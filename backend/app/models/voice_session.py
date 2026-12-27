@@ -38,6 +38,9 @@ class VoiceSession(Base):
     questionnaire_id: Mapped[int] = mapped_column(
         ForeignKey("questionnaires.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    call_session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("call_sessions.id", ondelete="SET NULL"), nullable=True, unique=True, index=True
+    )
     language: Mapped[str] = mapped_column(String(10), nullable=False, default="en-IN")
     state: Mapped[ConversationState] = mapped_column(
         SAEnum(ConversationState, name="conversationstate"),
