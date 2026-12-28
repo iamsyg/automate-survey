@@ -58,3 +58,53 @@
 
 ### Approval
 - User approval: Pending
+
+## Stage 3.1 — Structured Response Extraction (Backend)
+
+**Status:** Implemented — Pending Approval
+**Implementation date:** 2026-12-28
+**User approval:** Pending
+
+### Feature Implemented
+- Added structured response and response-correction models.
+- Linked responses to their survey, call session, configured question, and individual respondent or respondent group.
+- Tagged respondent answer messages with the active questionnaire question key.
+- Extracted and validated typed answers with Sarvam 105B, with deterministic fallback parsing when Sarvam is unavailable or returns invalid output.
+- Saved the original transcript, extracted value, confidence, source and respondent confirmation status.
+- Added paginated survey response listing, response detail and reviewer correction APIs.
+- Saved every correction as an audit row containing the previous value, corrected value, note and timestamp.
+
+### Architecture Decisions
+- A response is created after the respondent confirms the answer read back by the voice agent.
+- Response identity is unique per call session and question. Repeated processing does not create duplicate question responses.
+- A group call response keeps `respondent_id` null and stores `respondent_group_id`; the API returns the group name as `respondent_name` when no individual respondent is known.
+- Model-extracted values are checked against the questionnaire's response type and validation rules. Invalid model output falls back to deterministic parsing and can remain null if it cannot be validated.
+- Corrections update the current confirmed value and append an immutable correction-history row. The original transcript and extracted value remain unchanged.
+
+### Database Changes
+- Added `responses` and `response_corrections` tables, typed response status enum, indexes, uniqueness and foreign keys.
+- Migration: `backend/migrations/versions/0008_structured_responses.py`.
+- Migration has not been applied to a live database as part of this implementation.
+
+### API Changes
+- Added `GET /api/surveys/{survey_id}/responses` with respondent, call-session and question-key filters and pagination.
+- Added `GET /api/responses/{response_id}` with correction history.
+- Added `PATCH /api/responses/{response_id}/correct` with questionnaire-type validation and correction history.
+
+### Verification
+- Python source compilation completed successfully.
+- Backend application import could not be checked in the active system Python because APScheduler is not installed there.
+- Automated tests and live database migration were not run.
+
+### Known Limitations
+- Standalone `/voice` sessions without a linked scheduled call do not create response records.
+- Group invitations do not identify which group member answered; responses remain linked to the group.
+- The active UI contract currently types `respondent_id` as required; group-call responses return null, so the frontend contract needs to reflect that before relying on group-call response rows.
+- This stage does not implement reconciliation; that remains Stage 3.2.
+
+### Workflow Documentation
+- File: `docs/stage_workflow_3.1.md`
+- Status: Created
+
+### Approval
+- User approval: Pending

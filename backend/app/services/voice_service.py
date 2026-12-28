@@ -39,6 +39,7 @@ from app.models.voice_session import (
     VoiceSessionStatus,
 )
 from app.services.questionnaire_service import get_survey_questionnaire
+from app.services.response_service import save_confirmed_answer
 
 
 # ── Language code mapping ────────────────────────────────────────────────────
@@ -214,14 +215,38 @@ def process_turn(
 
         result["transcript"] = transcript
 
-        # 2. Store respondent message
+        # 2. Store respondent message and tie questionnaire answers to their configured key.
+        answer_question_key = None
+        if transcript and session.state == ConversationState.ANSWER_CAPTURE:
+            question = _current_question(db, session)
+            answer_question_key = question.question_key if question is not None else None
         if transcript:
-            _add_message(db, session, MessageRole.respondent, transcript)
+            _add_message(db, session, MessageRole.respondent, transcript, question_key=answer_question_key)
 
         # 3. Advance state machine
+        confirming_question_key = None
+        is_confirming_answer = session.state == ConversationState.ANSWER_CONFIRMATION
+        if is_confirming_answer:
+            question = _current_question(db, session)
+            confirming_question_key = question.question_key if question is not None else None
         agent_text = _advance_state(db, session, transcript)
         result["state"] = session.state
         result["completed"] = session.state == ConversationState.COMPLETED
+
+        # A respondent's explicit yes to the read-back confirms the latest answer.
+        if is_confirming_answer and confirming_question_key and _is_affirmative(transcript or ""):
+            answer_message = db.execute(
+                select(ConversationMessage)
+                .where(
+                    ConversationMessage.session_id == session.id,
+                    ConversationMessage.role == MessageRole.respondent,
+                    ConversationMessage.question_key == confirming_question_key,
+                )
+                .order_by(ConversationMessage.id.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if answer_message is not None:
+                save_confirmed_answer(db, session, confirming_question_key, answer_message.content)
 
         # 4. Store agent message
         _add_message(db, session, MessageRole.agent, agent_text)
