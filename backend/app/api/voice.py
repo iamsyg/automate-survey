@@ -30,6 +30,7 @@ from app.models.voice_session import (
 )
 from app.models.call import CallSession, CallStatus
 from app.services import voice_service
+from app.integrations.sarvam import text_to_speech
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -143,6 +144,29 @@ async def voice_websocket(
                 call.status = CallStatus.in_progress
                 call.started_at = datetime.now(timezone.utc)
                 db.commit()
+
+        # Speak the stored opening greeting as soon as the browser connects. The
+        # first respondent turn should be the language choice, not a hello prompt.
+        if session.state == ConversationState.INITIAL_GREETING:
+            greeting = voice_service.get_initial_agent_text(session)
+            session.state = ConversationState.LANGUAGE_SELECTION
+            db.commit()
+            greeting_audio = None
+            try:
+                greeting_audio = base64.b64encode(
+                    text_to_speech(greeting, session.language)
+                ).decode()
+            except Exception:
+                # Keep the greeting visible even if TTS is temporarily unavailable.
+                pass
+            await websocket.send_text(json.dumps({
+                "state": session.state,
+                "agent_text": greeting,
+                "agent_audio_b64": greeting_audio,
+                "transcript": None,
+                "completed": False,
+                "error": None,
+            }))
 
         while True:
             # Receive audio bytes from client
