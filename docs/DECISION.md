@@ -75,7 +75,7 @@
 - Saved every correction as an audit row containing the previous value, corrected value, note and timestamp.
 
 ### Architecture Decisions
-- A response is created after the respondent confirms the answer read back by the voice agent.
+- A response is created as `unconfirmed` when a respondent answer is captured. A verbal yes to the agent's read-back changes it to `confirmed`.
 - Response identity is unique per call session and question. Repeated processing does not create duplicate question responses.
 - A group call response keeps `respondent_id` null and stores `respondent_group_id`; the API returns the group name as `respondent_name` when no individual respondent is known.
 - Model-extracted values are checked against the questionnaire's response type and validation rules. Invalid model output falls back to deterministic parsing and can remain null if it cannot be validated.

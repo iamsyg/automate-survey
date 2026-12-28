@@ -11,18 +11,14 @@ export default function CallHistory({ filters, compact = false }: { filters: Fil
   const [transcripts, setTranscripts] = useState<Record<number, Array<{ id: number; role: string; content: string; created_at: string }>>>({});
   const [transcriptErrors, setTranscriptErrors] = useState<Record<number, string>>({});
   const [copiedId, setCopiedId] = useState<number | null>(null);
-  const load = useCallback(() => {
-    setLoading(true);
+  const load = useCallback((showLoading = true) => {
+    if (showLoading) setLoading(true);
     callService.list(filters).then(setCalls).catch(() => setError("Could not load call history.")).finally(() => setLoading(false));
   }, [filters.survey_id, filters.respondent_id, filters.respondent_group_id]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => {
-    const interval = window.setInterval(load, 5000);
-    return () => window.clearInterval(interval);
-  }, [load]);
 
   async function cancel(id: number) {
-    try { await callService.cancel(id); load(); }
+    try { await callService.cancel(id); load(false); }
     catch { setError("This call could not be cancelled. It may already have started."); }
   }
 
@@ -53,8 +49,14 @@ export default function CallHistory({ filters, compact = false }: { filters: Fil
 
   if (loading) return <p className="text-sm text-gray-400">Loading call history…</p>;
   if (error) return <p role="alert" className="text-sm text-red-600">{error}</p>;
-  if (!calls.length) return <p className="text-sm text-gray-400">No calls scheduled yet.</p>;
+  if (!calls.length) return <div className="flex items-center justify-between gap-3">
+    <p className="text-sm text-gray-400">No calls scheduled yet.</p>
+    <button type="button" onClick={() => load()} className="text-xs text-blue-600 hover:text-blue-800">Refresh</button>
+  </div>;
   return <div className={compact ? "space-y-2" : "overflow-hidden rounded-lg border border-gray-200 bg-white"}>
+    <div className="flex justify-end px-3 py-2">
+      <button type="button" onClick={() => load()} className="text-xs text-blue-600 hover:text-blue-800">Refresh</button>
+    </div>
     {calls.map((call) => <div key={call.id} className={compact ? "flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 py-2 last:border-0" : "flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 last:border-0"}>
       <div className="min-w-0">
         <p className="text-sm font-medium capitalize">{call.call_type.replace("_", " ")} call · {call.respondent_id ? `Respondent #${call.respondent_id}` : `Group #${call.respondent_group_id}`}</p>

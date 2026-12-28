@@ -164,16 +164,23 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     }
 
     if (result.agent_text) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Date.now() + 1,
-          role: "agent",
-          content: result.agent_text,
-          question_key: null,
-          created_at: new Date().toISOString(),
-        },
-      ]);
+      setMessages((prev) => {
+        // The opening greeting is already included in the session response; the
+        // WebSocket sends it again so the browser can play its audio.
+        if (result.transcript === null && prev.some((message) => message.role === "agent" && message.content === result.agent_text)) {
+          return prev;
+        }
+        return [
+          ...prev,
+          {
+            id: Date.now() + 1,
+            role: "agent",
+            content: result.agent_text,
+            question_key: null,
+            created_at: new Date().toISOString(),
+          },
+        ];
+      });
     }
 
     if (result.agent_audio_b64) {
@@ -194,13 +201,19 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     setStatus("connecting");
     const ws = voiceService.openWebSocket(s.id, inviteToken);
     wsRef.current = ws;
-    ws.onopen = () => setStatus("connected");
-    ws.onmessage = (event) => handleTurnResult(JSON.parse(event.data) as TurnResult);
+    ws.onopen = () => {
+      if (wsRef.current === ws) setStatus("connected");
+    };
+    ws.onmessage = (event) => {
+      if (wsRef.current === ws) handleTurnResult(JSON.parse(event.data) as TurnResult);
+    };
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setError("WebSocket connection error.");
       setStatus("error");
     };
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       setStatus((current) => current === "completed" || current === "error" ? current : "idle");
     };
   }

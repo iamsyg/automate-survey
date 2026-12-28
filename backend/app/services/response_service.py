@@ -97,7 +97,14 @@ def _extract(question: Question, transcript: str) -> tuple[Any, float | None, st
             return None, None, "deterministic_fallback"
 
 
-def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key: str, transcript: str) -> SurveyResponse | None:
+def save_answer(
+    db: Session,
+    voice_session: VoiceSession,
+    question_key: str,
+    transcript: str,
+    *,
+    confirmed: bool,
+) -> SurveyResponse | None:
     if voice_session.call_session_id is None:
         return None
     call = db.get(CallSession, voice_session.call_session_id)
@@ -115,10 +122,24 @@ def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key
             SurveyResponse.question_id == question.id,
         )
     ).scalar_one_or_none()
-    if existing:
+    if existing and existing.status in {ResponseStatus.confirmed, ResponseStatus.corrected}:
+        return existing
+    if existing and existing.raw_transcript == transcript:
+        if confirmed:
+            existing.confirmed_value = existing.extracted_value
+            existing.status = ResponseStatus.confirmed
         return existing
 
     value, confidence, source = _extract(question, transcript)
+    if existing:
+        existing.raw_transcript = transcript
+        existing.extracted_value = {"value": value}
+        existing.confirmed_value = {"value": value} if confirmed else None
+        existing.confidence_score = confidence
+        existing.source = source
+        existing.status = ResponseStatus.confirmed if confirmed else ResponseStatus.unconfirmed
+        return existing
+
     response = SurveyResponse(
         survey_id=call.survey_id,
         respondent_id=call.respondent_id,
@@ -127,13 +148,17 @@ def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key
         question_id=question.id,
         raw_transcript=transcript,
         extracted_value={"value": value},
-        confirmed_value={"value": value},
+        confirmed_value={"value": value} if confirmed else None,
         confidence_score=confidence,
         source=source,
-        status=ResponseStatus.confirmed,
+        status=ResponseStatus.confirmed if confirmed else ResponseStatus.unconfirmed,
     )
     db.add(response)
     return response
+
+
+def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key: str, transcript: str) -> SurveyResponse | None:
+    return save_answer(db, voice_session, question_key, transcript, confirmed=True)
 
 
 def _response_query():

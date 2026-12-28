@@ -17,14 +17,27 @@ export default function RespondentSession() {
   );
   const lastNotifiedStatus = useRef<string | null>(null);
   const loadingSession = useRef(false);
+  const voiceSessionLoaded = useRef(false);
 
   useEffect(() => {
     let mounted = true;
     async function refresh() {
+      if (voiceSessionLoaded.current) return;
       try {
         const next = await callService.invitation(token);
         if (!mounted) return;
-        setInvitation(next);
+        setInvitation((current) => {
+          if (
+            current &&
+            current.id === next.id &&
+            current.survey_name === next.survey_name &&
+            current.respondent_label === next.respondent_label &&
+            current.scheduled_at === next.scheduled_at &&
+            current.status === next.status &&
+            current.voice_session_id === next.voice_session_id
+          ) return current;
+          return next;
+        });
         if (next.status === "available" && notificationsEnabled && lastNotifiedStatus.current !== "available") {
           new Notification("Your survey session is ready", { body: `${next.survey_name} is ready to start.` });
           lastNotifiedStatus.current = "available";
@@ -33,7 +46,10 @@ export default function RespondentSession() {
           loadingSession.current = true;
           try {
             const session = await voiceService.getSession(next.voice_session_id, token);
-            if (mounted) setVoiceSession(session);
+            if (mounted) {
+              voiceSessionLoaded.current = true;
+              setVoiceSession(session);
+            }
           } catch {
             if (mounted) setError("Could not open this browser session.");
           } finally {
@@ -58,14 +74,17 @@ export default function RespondentSession() {
   async function accept() {
     setBusy(true);
     setError(null);
+    loadingSession.current = true;
     try {
       const result = await callService.accept(token);
       const session = await voiceService.getSession(result.session_id, token);
+      voiceSessionLoaded.current = true;
       setVoiceSession(session);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { error?: string; detail?: string } } })?.response?.data;
       setError(message?.error ?? message?.detail ?? "Could not accept this browser session.");
     } finally {
+      loadingSession.current = false;
       setBusy(false);
     }
   }

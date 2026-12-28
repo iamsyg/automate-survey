@@ -5,15 +5,16 @@
 1. The voice API receives respondent text or transcribes respondent audio through Sarvam STT.
 2. `voice_service.process_turn` reads the active questionnaire question while the session is in `ANSWER_CAPTURE`.
 3. The service stores the respondent transcript in `conversation_messages` with that question's `question_key`.
-4. The voice state machine asks the respondent to confirm the answer.
-5. When the respondent confirms, `save_confirmed_answer` loads the call, question and answer transcript.
+4. `save_answer` extracts and stores the answer as `unconfirmed`, so ending the session does not discard an answer that has not yet been verbally confirmed.
+5. The voice state machine asks the respondent to confirm the answer.
+6. When the respondent confirms, `save_confirmed_answer` changes the row to `confirmed` and uses the stored extraction.
 
 ## Extract and Store the Structured Value
 
-1. `response_service._extract` sends the question key, question text, response type, validation rules and transcript to Sarvam 105B.
+1. `response_service._extract` sends the question key, question text, response type, validation rules and transcript to Sarvam 105B when the respondent answer is captured.
 2. The service parses the JSON result and validates the value against the configured response type and rules.
 3. If Sarvam is unavailable or its result is invalid, deterministic fallback parsing runs. Invalid fallback values are stored as null.
-4. `SurveyResponse` stores survey, respondent or group, call session, question, transcript, extracted value, confirmation, confidence, source and status.
+4. `SurveyResponse` stores survey, respondent or group, call session, question, transcript, extracted value, confirmation, confidence, source and status. An unconfirmed captured answer is visible before the conversation ends.
 5. A unique call-session/question constraint prevents duplicate response rows.
 
 ## List and Read Responses
