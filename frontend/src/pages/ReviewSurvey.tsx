@@ -43,6 +43,8 @@ function RecordEvidence({ record, surveyId, onSaved }: { record: ReviewRecord; s
           {record.transcript.map((message) => <li key={message.id} className="rounded bg-gray-50 p-2">
             <span className="font-medium capitalize">{message.role}</span> · {dateText(message.created_at)}
             <p className="text-gray-700">{message.content}</p>
+            {message.english_text && message.english_text !== message.content &&
+              <p className="mt-1 text-xs text-gray-500">English · {message.english_text}</p>}
           </li>)}
         </ol>
       </details>

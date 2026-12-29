@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { surveyService } from "../services/surveyService";
 import { voiceService } from "../services/voiceService";
 import type { Survey } from "../types/survey";
-import type { ConversationState, TurnResult, VoiceMessage, VoiceSession } from "../types/voice";
+import type { ConversationState, TurnResult, VoiceLanguage, VoiceMessage, VoiceSession } from "../types/voice";
 
 type ConnectionStatus = "idle" | "connecting" | "connected" | "completed" | "error";
 
@@ -61,6 +61,9 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
   // Text fallback (testing without mic)
   const [textInput, setTextInput] = useState("");
   const [textSending, setTextSending] = useState(false);
+  const [languages, setLanguages] = useState<VoiceLanguage[]>([]);
+  const [selectedLanguage, setSelectedLanguage] = useState("");
+  const [languageListError, setLanguageListError] = useState(false);
 
   // Microphone
   const [micPermission, setMicPermission] = useState<"unknown" | "granted" | "denied">("unknown");
@@ -83,6 +86,10 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     if (initialSession) return;
     surveyService.list(1, 100).then((r) => setSurveys(r.items)).catch(() => {});
   }, [initialSession]);
+
+  useEffect(() => {
+    voiceService.listLanguages().then(setLanguages).catch(() => setLanguageListError(true));
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -165,13 +172,16 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
   const handleTurnResult = useCallback((result: TurnResult) => {
     setTranscribing(false);
     if (result.transcript) setLiveTranscript("");
-    setState(result.state);
+    if (result.state) setState(result.state);
+    if (result.language) setSession((previous) => previous ? { ...previous, language: result.language! } : previous);
 
     if (result.error) {
+      setLiveTranscript("");
       setError(result.error);
-      setStatus("error");
+      if (!result.retryable) setStatus("error");
       return;
     }
+    setError(null);
 
     if (result.transcript) {
       setMessages((prev) => [
@@ -327,7 +337,7 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
       const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
       if (Recognition) {
         const recognition = new Recognition();
-        recognition.lang = session?.language ?? "en-IN";
+        recognition.lang = session?.language === "hinglish" ? "hi-IN" : session?.language ?? "en-IN";
         recognition.continuous = true;
         recognition.interimResults = true;
         recognition.onresult = (event) => {
@@ -362,10 +372,26 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     setError(null);
     try {
       const result = await voiceService.textTurn(session.id, textInput.trim(), inviteToken);
-      setTextInput("");
+      if (!result.error) setTextInput("");
       handleTurnResult(result);
     } catch {
       setError("Failed to send message.");
+    } finally {
+      setTextSending(false);
+    }
+  }
+
+  async function chooseLanguage() {
+    if (!session || !selectedLanguage || textSending) return;
+    setTextSending(true);
+    setError(null);
+    try {
+      const language = languages.find((item) => item.code === selectedLanguage);
+      if (!language) return;
+      const result = await voiceService.textTurn(session.id, language.name, inviteToken);
+      handleTurnResult(result);
+    } catch {
+      setError("Could not select the language. Please try again.");
     } finally {
       setTextSending(false);
     }
@@ -492,6 +518,19 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
       {/* Controls */}
       {isActive && (
         <div className="space-y-3">
+          {state === "LANGUAGE_SELECTION" && <div className="space-y-2 rounded-md border border-gray-200 bg-white p-3">
+            <label htmlFor="survey-language" className="block text-sm font-medium">Survey language</label>
+            <select id="survey-language" value={selectedLanguage} onChange={(event) => setSelectedLanguage(event.target.value)}
+              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+              <option value="">Choose a language</option>
+              {languages.map((language) => <option key={language.code} value={language.code}>
+                {language.name} · {language.native_name}
+              </option>)}
+            </select>
+            <button type="button" onClick={() => void chooseLanguage()} disabled={!selectedLanguage || textSending || recording || transcribing}
+              className="rounded-md bg-blue-600 px-3 py-2 text-sm text-white disabled:opacity-50">Continue</button>
+            {languageListError && <p className="text-xs text-red-600">Language list unavailable. You can type the language name.</p>}
+          </div>}
           {micPermission === "unknown" && (
             <div className="space-y-2">
             <p className="text-sm text-gray-600">Enable your microphone to speak. Your browser will ask for permission. You can also type a response.</p>

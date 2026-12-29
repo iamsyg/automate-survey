@@ -23,12 +23,15 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.languages import LANGUAGES, resolve_language, speech_language
+
 from app.integrations.sarvam import (
     SarvamConfigurationError,
     SarvamError,
     generate_response,
     speech_to_text,
     text_to_speech,
+    translate_text,
 )
 from app.models.questionnaire import Questionnaire
 from app.models.call import CallSession, CallStatus
@@ -46,16 +49,6 @@ from app.services.reconciliation_service import recalculate as recalculate_recon
 
 # ── Language code mapping ────────────────────────────────────────────────────
 
-LANGUAGE_MAP: dict[str, str] = {
-    "english": "en-IN",
-    "hindi": "hi-IN",
-    "hinglish": "en-IN",  # Sarvam handles Hinglish natively under en-IN
-    "en": "en-IN",
-    "hi": "hi-IN",
-    "हिंदी": "hi-IN",
-    "हिन्दी": "hi-IN",
-}
-
 DEFAULT_LANGUAGE = "en-IN"
 
 # ── System prompts ───────────────────────────────────────────────────────────
@@ -65,8 +58,7 @@ SYSTEM_PROMPT = (
     "You must ONLY ask the question that is provided to you. "
     "Do NOT invent additional questions or discuss topics unrelated to the current question. "
     "Keep the meaning of each configured survey question unchanged. "
-    "Continue in the language the respondent selected: use Hindi for Hindi, English for English, "
-    "and natural Hindi-English code-mixing for Hinglish. "
+    "Write all responses in English. The application handles translation. "
     "Keep responses concise — one or two sentences. "
     "Be warm but efficient."
 )
@@ -150,11 +142,13 @@ def _add_message(
     role: MessageRole,
     content: str,
     question_key: str | None = None,
+    english_text: str | None = None,
 ) -> ConversationMessage:
     msg = ConversationMessage(
         session_id=session.id,
         role=role,
         content=content,
+        english_text=english_text,
         question_key=question_key,
     )
     db.add(msg)
@@ -182,7 +176,7 @@ def _conversation_history(db: Session, session: VoiceSession) -> list[dict[str, 
         MessageRole.respondent: "user",
     }
     return [
-        {"role": role_map[message.role], "content": message.content}
+        {"role": role_map[message.role], "content": message.english_text or message.content}
         for message in stored_messages
         if message.role in role_map
     ]
@@ -192,10 +186,13 @@ def _conversation_history(db: Session, session: VoiceSession) -> list[dict[str, 
 
 def get_initial_agent_text(session: VoiceSession) -> str:
     """Return the first agent message text (greeting) without DB side-effects."""
+    names = [name for _, name, _ in LANGUAGES]
+    supported = ", ".join(names[:-1]) + f", and {names[-1]}"
     return (
         "Hello! I am an AI assistant conducting a survey. "
         "This is an automated voice survey. You can stop at any time by saying 'stop' or 'exit'. "
-        "Which language would you prefer? I support English, Hindi, and Hinglish."
+        f"I can speak {supported}. I also support Hinglish. "
+        "Which language would you like to use? Please say the name of your preferred language."
     )
 
 
@@ -226,6 +223,8 @@ def process_turn(
         "transcript": None,
         "completed": False,
         "error": None,
+        "retryable": False,
+        "language": session.language,
     }
 
     try:
@@ -241,22 +240,39 @@ def process_turn(
                 call.status = CallStatus.in_progress
                 call.started_at = datetime.now(timezone.utc)
         # 1. Transcribe respondent audio (if provided)
+        if session.state == ConversationState.INITIAL_GREETING:
+            session.state = ConversationState.LANGUAGE_SELECTION
+        turn_state = session.state
         transcript = text_input
         if audio_bytes and not text_input:
-            transcript = speech_to_text(audio_bytes, session.language)
+            stt_language = "unknown" if turn_state == ConversationState.LANGUAGE_SELECTION or session.language == "hinglish" else speech_language(session.language)
+            transcript = speech_to_text(audio_bytes, stt_language)
+        if not transcript or not transcript.strip():
+            db.rollback()
+            return {**result, "state": session.state, "language": session.language,
+                    "error": "No speech or text was detected. Please try again.", "retryable": True}
 
         result["transcript"] = transcript
+        control = _local_control(transcript or "")
+        english_transcript = transcript
+        if control == "stop" or (control and turn_state in {ConversationState.PURPOSE_AND_CONSENT, ConversationState.ANSWER_CONFIRMATION}):
+            english_transcript = control
+        elif transcript and turn_state != ConversationState.LANGUAGE_SELECTION and session.language != DEFAULT_LANGUAGE:
+            source = "auto" if session.language == "hinglish" else session.language
+            english_transcript = translate_text(transcript, source, DEFAULT_LANGUAGE)
 
         # 2. Store respondent message and tie questionnaire answers to their configured key.
         answer_question_key = None
-        if transcript and session.state == ConversationState.ANSWER_CAPTURE and not _is_stop_request(transcript):
+        if transcript and session.state == ConversationState.ANSWER_CAPTURE and not _is_stop_request(english_transcript or ""):
             question = _current_question(db, session)
             answer_question_key = question.question_key if question is not None else None
         if transcript:
-            _add_message(db, session, MessageRole.respondent, transcript, question_key=answer_question_key)
+            _add_message(db, session, MessageRole.respondent, transcript, question_key=answer_question_key,
+                         english_text=english_transcript if session.language != DEFAULT_LANGUAGE else None)
             if answer_question_key:
                 response = save_answer(
-                    db, session, answer_question_key, transcript, confirmed=False
+                    db, session, answer_question_key, english_transcript or transcript, confirmed=False,
+                    source_transcript=transcript,
                 )
                 if response is not None:
                     recalculate_reconciliation(db, response.survey_id, response.question_id)
@@ -269,12 +285,12 @@ def process_turn(
         if is_confirming_answer:
             question = _current_question(db, session)
             confirming_question_key = question.question_key if question is not None else None
-        agent_text = _advance_state(db, session, transcript)
+        agent_text = _advance_state(db, session, transcript if turn_state == ConversationState.LANGUAGE_SELECTION else english_transcript)
         result["state"] = session.state
         result["completed"] = session.state == ConversationState.COMPLETED
 
         # A respondent's explicit yes to the read-back confirms the latest answer.
-        if is_confirming_answer and confirming_question_key and _is_affirmative(transcript or ""):
+        if is_confirming_answer and confirming_question_key and _is_affirmative(english_transcript or ""):
             answer_message = db.execute(
                 select(ConversationMessage)
                 .where(
@@ -286,7 +302,10 @@ def process_turn(
                 .limit(1)
             ).scalar_one_or_none()
             if answer_message is not None:
-                response = save_confirmed_answer(db, session, confirming_question_key, answer_message.content)
+                response = save_confirmed_answer(
+                    db, session, confirming_question_key, answer_message.english_text or answer_message.content,
+                    source_transcript=answer_message.content,
+                )
                 if response is not None:
                     from app.services.clarification_service import link_answer
                     link_answer(db, session.call_session_id, response, confirmed=True)
@@ -300,20 +319,32 @@ def process_turn(
             finish_for_call(db, session.call_session_id)
 
         # 4. Store agent message
-        _add_message(db, session, MessageRole.agent, agent_text)
+        english_agent_text = agent_text
+        if session.language != DEFAULT_LANGUAGE:
+            target = speech_language(session.language)
+            mode = "code-mixed" if session.language == "hinglish" else "modern-colloquial"
+            agent_text = translate_text(english_agent_text, DEFAULT_LANGUAGE, target, mode=mode)
+        question_key = None
+        if session.state == ConversationState.ANSWER_CAPTURE:
+            question = _current_question(db, session)
+            question_key = question.question_key if question else None
+        _add_message(db, session, MessageRole.agent, agent_text, question_key,
+                     english_text=english_agent_text if session.language != DEFAULT_LANGUAGE else None)
 
         db.commit()
         result["agent_text"] = agent_text
+        result["language"] = session.language
         # Preserve the turn if speech synthesis is unavailable.
         try:
-            result["agent_audio"] = text_to_speech(agent_text, session.language)
+            result["agent_audio"] = text_to_speech(agent_text, speech_language(session.language))
         except (SarvamConfigurationError, SarvamError):
             result["agent_audio"] = None
 
-    except SarvamConfigurationError as exc:
+    except (SarvamConfigurationError, SarvamError) as exc:
         db.rollback()
-        result["error"] = str(exc)
-        session.status = VoiceSessionStatus.error
+        result.update(state=session.state, language=session.language, transcript=None, completed=False,
+                      error=f"Voice service unavailable. Please try again. {exc}", retryable=True)
+        return result
     except Exception:
         db.rollback()
         result["error"] = "Voice processing failed. Please contact the survey operator."
@@ -346,31 +377,15 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
 
     if state == ConversationState.INITIAL_GREETING:
         session.state = ConversationState.LANGUAGE_SELECTION
-        return (
-            "Hello! I am an AI assistant conducting a survey. "
-            "This is an automated voice survey. You may stop at any time by saying 'stop'. "
-            "Which language would you prefer — English, Hindi, or Hinglish?"
-        )
+        return get_initial_agent_text(session)
 
     if state == ConversationState.LANGUAGE_SELECTION:
-        lang = _detect_language(transcript or "")
+        lang = resolve_language(transcript or "")
+        if lang is None:
+            return get_initial_agent_text(session)
         session.language = lang
         session.state = ConversationState.PURPOSE_AND_CONSENT
-        lang_name = _language_label(transcript or "", lang)
-        if lang == "hi-IN":
-            return (
-                "ठीक है, मैं हिंदी में बात करूँगा। इस सर्वे में आपसे कुछ सवाल पूछे जाएँगे। "
-                "आपके जवाब रिकॉर्ड किए जाएँगे और एक व्यक्ति उनकी समीक्षा करेगा। "
-                "क्या आप भाग लेना चाहते हैं? कृपया हाँ या नहीं कहें।"
-            )
-        if lang_name == "Hinglish":
-            return (
-                "Theek hai, main Hinglish mein baat karunga. Is survey mein aapse kuch sawaal poochhe jayenge. "
-                "Aapke answers record honge aur ek person unki review karega. Kya aap participate karna chahenge? "
-                "Please haan ya nahi boliye."
-            )
         return (
-            f"Great, I will continue in {lang_name}. "
             "This survey will ask you a few questions. "
             "Your responses will be recorded and reviewed by a human. "
             "Do you agree to participate? Please say yes or no."
@@ -378,6 +393,8 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
 
     if state == ConversationState.PURPOSE_AND_CONSENT:
         if not _is_affirmative(transcript or ""):
+            if not _is_negative(transcript or ""):
+                return "Please say yes or no. Do you agree to participate?"
             session.state = ConversationState.COMPLETED
             session.status = VoiceSessionStatus.abandoned
             return "No problem. Thank you for your time. Goodbye!"
@@ -419,6 +436,8 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
             session.state = ConversationState.ANSWER_CAPTURE
             return _ask_next_question(db, session)
         else:
+            if not _is_negative(transcript or ""):
+                return "Please say yes or no. Is your answer correct?"
             # Re-ask same question
             session.state = ConversationState.ANSWER_CAPTURE
             q = _current_question(db, session)
@@ -432,28 +451,42 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
-def _detect_language(text: str) -> str:
-    text_lower = text.casefold().strip()
-    if re.search(r"[\u0900-\u097F]", text_lower):
-        return "hi-IN"
-    if re.search(r"(?<![\w])(?:hindi|hin|hi)(?![\w])", text_lower):
-        return "hi-IN"
-    if re.search(r"(?<![\w])(?:hinglish)(?![\w])", text_lower):
-        return "en-IN"
-    if re.search(r"(?<![\w])(?:english|eng)(?![\w])", text_lower):
-        return "en-IN"
-    return DEFAULT_LANGUAGE
+_LOCAL_YES = {
+    "yes", "yeah", "okay", "ok", "correct", "right", "sure",
+    "हाँ", "हां", "जी", "हाँ जी", "बिल्कुल", "सही", "haan", "han", "haan ji",
+    "হ্যাঁ", "হাঁ", "ঠিক", "ஆம்", "ஆமாம்", "சரி", "అవును", "సరే", "હા", "હાં",
+    "ಹೌದು", "ಸರಿ", "അതെ", "ശരി", "हो", "बरोबर", "ਹਾਂ", "ਹਾਂ ਜੀ", "ହଁ", "ହଁ ଆଜ୍ଞା",
+}
+_LOCAL_NO = {
+    "no", "nope", "incorrect", "not correct",
+    "नहीं", "नही", "नाही", "nahi", "nahin", "না", "இல்லை", "లేదు", "ના", "નહીં",
+    "ಇಲ್ಲ", "ഇല്ല", "ਨਹੀਂ", "ନା",
+}
+_LOCAL_STOP = {
+    "stop", "exit", "quit",
+    "रोकें", "बंद", "बंद करें", "थांबा", "বন্ধ", "থামুন", "நிறுத்து", "நிறுத்துங்கள்",
+    "ఆపు", "ఆపండి", "બંધ", "નિષ્ઠ", "ನಿಲ್ಲಿಸಿ", "നിർത്തുക", "നിർത്തൂ", "ਬੰਦ", "ବନ୍ଦ",
+}
 
 
-def _language_label(text: str, language_code: str) -> str:
-    if re.search(r"(?<![\w])hinglish(?![\w])", text.lower()):
-        return "Hinglish"
-    return "Hindi" if language_code == "hi-IN" else "English"
+def _local_control(text: str) -> str | None:
+    normalized = text.casefold().strip().strip(" .,!?:;।॥")
+    if normalized in _LOCAL_YES:
+        return "yes"
+    if normalized in _LOCAL_NO:
+        return "no"
+    if normalized in _LOCAL_STOP:
+        return "stop"
+    return None
+
+
+def _is_negative(text: str) -> bool:
+    return re.search(r"(?<!\w)(?:no|nope|nah|incorrect|not correct|nahi|nahin)(?!\w)", text.casefold()) is not None
 
 
 def _is_affirmative(text: str) -> bool:
     normalized = text.casefold().strip()
-    negatives = ("no", "nope", "nahin", "nahi", "नहीं", "नही", "मत")
+    negatives = ("no", "nope", "nahin", "nahi", "not", "incorrect", "नहीं", "नही", "मत")
     if any(re.search(rf"(?<![\w]){re.escape(word)}(?![\w])", normalized) for word in negatives):
         return False
     english_yes = r"(?<![\w])(?:yes|yeah|yep|sure|ok|okay|correct|right)(?![\w])"
@@ -465,7 +498,8 @@ def _is_affirmative(text: str) -> bool:
 
 
 def _is_stop_request(text: str) -> bool:
-    return re.search(r"(?<![\w])(?:stop|exit|quit)(?![\w])", text.lower()) is not None
+    normalized = text.casefold().strip().strip(" .,!?:;।॥")
+    return normalized in {"stop", "exit", "quit", "stop the survey", "end the survey", "quit the survey"}
 
 
 def _current_question(db: Session, session: VoiceSession):
@@ -508,7 +542,6 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
     except Exception:
         agent_text = prompt
 
-    _add_message(db, session, MessageRole.agent, agent_text, question_key=q.question_key)
     return agent_text
 
 

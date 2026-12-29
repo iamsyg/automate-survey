@@ -104,6 +104,7 @@ def save_answer(
     transcript: str,
     *,
     confirmed: bool,
+    source_transcript: str | None = None,
 ) -> SurveyResponse | None:
     if voice_session.call_session_id is None:
         return None
@@ -124,7 +125,8 @@ def save_answer(
     ).scalar_one_or_none()
     if existing and existing.status in {ResponseStatus.confirmed, ResponseStatus.corrected}:
         return existing
-    if existing and existing.raw_transcript == transcript:
+    raw_transcript = source_transcript if source_transcript is not None else transcript
+    if existing and existing.raw_transcript == raw_transcript:
         if confirmed:
             existing.confirmed_value = existing.extracted_value
             existing.status = ResponseStatus.confirmed
@@ -132,7 +134,7 @@ def save_answer(
 
     value, confidence, source = _extract(question, transcript)
     if existing:
-        existing.raw_transcript = transcript
+        existing.raw_transcript = raw_transcript
         existing.extracted_value = {"value": value}
         existing.confirmed_value = {"value": value} if confirmed else None
         existing.confidence_score = confidence
@@ -146,7 +148,7 @@ def save_answer(
         respondent_group_id=call.respondent_group_id,
         call_session_id=call.id,
         question_id=question.id,
-        raw_transcript=transcript,
+        raw_transcript=raw_transcript,
         extracted_value={"value": value},
         confirmed_value={"value": value} if confirmed else None,
         confidence_score=confidence,
@@ -157,8 +159,11 @@ def save_answer(
     return response
 
 
-def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key: str, transcript: str) -> SurveyResponse | None:
-    response = save_answer(db, voice_session, question_key, transcript, confirmed=True)
+def save_confirmed_answer(
+    db: Session, voice_session: VoiceSession, question_key: str, transcript: str,
+    *, source_transcript: str | None = None,
+) -> SurveyResponse | None:
+    response = save_answer(db, voice_session, question_key, transcript, confirmed=True, source_transcript=source_transcript)
     if response is not None:
         from app.services.reconciliation_service import recalculate
         recalculate(db, response.survey_id, response.question_id)
