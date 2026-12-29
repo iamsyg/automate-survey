@@ -7,3 +7,4 @@ from app.models.response import SurveyResponse, ResponseCorrection  # noqa: F401
 from app.models.reconciliation import ReconciliationRule, ReconciliationResult, ReconciliationSource  # noqa: F401
 from app.models.clarification import Clarification  # noqa: F401
 from app.models.review import ReviewAudit  # noqa: F401
+from app.models.survey_document import SurveyDocument  # noqa: F401

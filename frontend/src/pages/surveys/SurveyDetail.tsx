@@ -7,8 +7,9 @@ import SurveyRespondents from "./SurveyRespondents";
 import SurveyResponses from "./SurveyResponses";
 import SurveyReconciliation from "./SurveyReconciliation";
 import CallHistory from "../../components/CallHistory";
+import SurveyDocuments from "./SurveyDocuments";
 
-type Tab = "details" | "respondents" | "responses" | "reconciliation";
+type Tab = "details" | "respondents" | "responses" | "reconciliation" | "documents";
 
 export default function SurveyDetail() {
   const { id } = useParams<{ id: string }>();
@@ -19,7 +20,7 @@ export default function SurveyDetail() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const tabs: Tab[] = ["details", "respondents", "responses", "reconciliation"];
+  const tabs: Tab[] = ["details", "respondents", "responses", "reconciliation", "documents"];
   const tab: Tab = tabs.includes(requestedTab as Tab) ? requestedTab as Tab : "details";
   function setTab(next: Tab) {
     const params = new URLSearchParams(searchParams);
@@ -118,6 +119,7 @@ export default function SurveyDetail() {
 
       {/* Reconciliation tab */}
       {tab === "reconciliation" && <SurveyReconciliation />}
+      {tab === "documents" && <SurveyDocuments key={survey.id} surveyId={survey.id} />}
     </div>
   );
 }

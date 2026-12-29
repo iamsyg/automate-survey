@@ -25,8 +25,10 @@ from app.api.responses import router as responses_router
 from app.api.reconciliation import router as reconciliation_router
 from app.api.clarifications import router as clarifications_router
 from app.api.reviews import router as reviews_router
+from app.api.survey_documents import router as survey_documents_router
 from app.core.database import get_session_local
 from app.services.call_service import process_due_browser_sessions
+from app.services.document_service import process_pending_documents
 
 
 class InvitationLogFilter(logging.Filter):
@@ -52,6 +54,15 @@ async def lifespan(_: FastAPI):
         seconds=5,
         args=[get_session_local()],
         id="process_due_browser_sessions",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        process_pending_documents,
+        "interval",
+        seconds=15,
+        args=[get_session_local()],
+        id="process_pending_documents",
         max_instances=1,
         coalesce=True,
     )
@@ -89,3 +100,4 @@ app.include_router(responses_router)
 app.include_router(reconciliation_router)
 app.include_router(clarifications_router)
 app.include_router(reviews_router)
+app.include_router(survey_documents_router)
