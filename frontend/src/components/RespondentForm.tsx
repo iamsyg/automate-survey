@@ -30,13 +30,12 @@ export default function RespondentForm({ initial = {}, onSubmit, onCancel, submi
     e.preventDefault();
     setError(null);
     if (!fullName.trim()) { setError("Full name is required."); return; }
-    if (!phone.trim()) { setError("Phone number is required."); return; }
 
     setSubmitting(true);
     try {
       await onSubmit({
         full_name: fullName.trim(),
-        phone_number: phone.trim(),
+        phone_number: phone.trim() || null,
         email: email.trim() || undefined,
         preferred_language: language,
         status,
@@ -62,7 +61,7 @@ export default function RespondentForm({ initial = {}, onSubmit, onCancel, submi
       </div>
 
       <div>
-        <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number <span className="text-red-500">*</span></label>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Phone Number (optional)</label>
         <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
           className="w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           placeholder="+91..." />

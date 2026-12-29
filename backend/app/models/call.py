@@ -31,6 +31,7 @@ class CallStatus(str, enum.Enum):
     completed = "completed"
     failed = "failed"
     cancelled = "cancelled"
+    stopped = "stopped"
 
 
 class CallSession(Base):

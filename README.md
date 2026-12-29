@@ -63,3 +63,12 @@ running services outside Docker, the examples are in `backend/.env.example` and
 `frontend/.env.example`. Scheduled survey sessions run in respondents' browsers.
 Use the invite link shown in call history to open the respondent session page;
 the respondent must keep that page open for its incoming-session notification.
+
+## Synthetic MVP demo and verification
+
+Run `python scripts/seed_demo.py` with the local stack running to create
+synthetic respondents and browser invitations. The script prints private
+invitation links. Follow [the Stage 4.2 workflow](docs/stage_workflow_4.2.md)
+for the complete demonstration, environment settings and test commands.
+
+See [the MVP completion report](docs/MVP_COMPLETION_REPORT.md) for limitations.

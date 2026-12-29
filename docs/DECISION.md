@@ -213,3 +213,35 @@
 
 ### 5. Workflow documentation
 1. File `docs/stage_workflow_4.1.md`.
+
+
+## Stage 4.2 — End-to-End Testing and MVP Polish
+
+**Status:** Implemented — Pending Approval
+
+**User approval:** Pending
+
+### 1. Backend
+1. Added bounded Sarvam timeouts and one retry for connection failures and rate limits.
+2. Removed provider response bodies from errors and redacted invitation credentials from server logs.
+3. Made phone numbers optional, recorded stopped sessions and checked respondent participation status.
+4. Serialized session acceptance and guarded WebSocket initiation against duplicate connections.
+5. Preserved text turns when speech synthesis is unavailable.
+
+### 2. Frontend
+1. Added responsive navigation, a respondent directory and clearer microphone and playback guidance.
+2. Fixed duplicate voice connections during React development rendering.
+3. Added cancellation confirmation and limited development fixtures and voice testing to development builds.
+4. Enabled Vite polling in Docker for source updates on Windows.
+
+### 3. Verification
+1. Backend pytest passed 41 tests.
+2. Frontend Vitest passed 2 tests. TypeScript and the Vite build passed.
+3. Playwright passed 2 Chromium tests covering the browser workflow and mobile navigation.
+4. The isolated PostgreSQL stack migrated from empty through `0012_browser_session_polish`.
+5. The synthetic demo seeder ran against the isolated stack. Live Sarvam speech and microphone hardware remain unverified.
+
+### 4. Documentation
+1. Added `docs/stage_workflow_4.2.md` and `docs/MVP_COMPLETION_REPORT.md`.
+2. Added a disposable Compose test stack and `scripts/seed_demo.py`.
+3. The MVP remains local-only without operator authentication. Shared deployment requires access controls and TLS.

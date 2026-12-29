@@ -4,7 +4,7 @@ export interface Respondent {
   id: number;
   survey_id: number;
   full_name: string;
-  phone_number: string;
+  phone_number: string | null;
   email: string | null;
   preferred_language: string;
   status: RespondentStatus;
@@ -14,7 +14,7 @@ export interface Respondent {
 
 export interface RespondentCreate {
   full_name: string;
-  phone_number: string;
+  phone_number?: string | null;
   email?: string;
   preferred_language?: string;
   status?: RespondentStatus;
@@ -22,7 +22,7 @@ export interface RespondentCreate {
 
 export interface RespondentUpdate {
   full_name?: string;
-  phone_number?: string;
+  phone_number?: string | null;
   email?: string;
   preferred_language?: string;
   status?: RespondentStatus;

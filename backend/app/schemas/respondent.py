@@ -6,7 +6,7 @@ from app.models.respondent import RespondentStatus
 
 class RespondentCreate(BaseModel):
     full_name: str = Field(..., min_length=1, max_length=255)
-    phone_number: str = Field(..., min_length=1, max_length=30)
+    phone_number: Optional[str] = Field(None, min_length=1, max_length=30)
     email: Optional[str] = Field(None, max_length=255)
     preferred_language: str = Field(default="en", min_length=2, max_length=10)
     status: RespondentStatus = RespondentStatus.active
@@ -24,7 +24,7 @@ class RespondentResponse(BaseModel):
     id: int
     survey_id: int
     full_name: str
-    phone_number: str
+    phone_number: Optional[str]
     email: Optional[str]
     preferred_language: str
     status: RespondentStatus

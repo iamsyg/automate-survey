@@ -176,7 +176,7 @@ export default function SurveyRespondents() {
         {respondents.length === 0 ? (
           <p className="text-sm text-gray-400">No respondents yet.</p>
         ) : (
-          <div className="bg-white border border-gray-200 rounded-lg overflow-hidden">
+          <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 border-b border-gray-200">
                 <tr>
@@ -192,7 +192,7 @@ export default function SurveyRespondents() {
                   <Fragment key={r.id}>
                   <tr className="hover:bg-gray-50">
                     <td className="px-4 py-2 font-medium">{r.full_name}</td>
-                    <td className="px-4 py-2 text-gray-600">{r.phone_number}</td>
+                      <td className="px-4 py-2 text-gray-600">{r.phone_number || "—"}</td>
                     <td className="px-4 py-2 text-gray-600 uppercase text-xs">{r.preferred_language}</td>
                     <td className="px-4 py-2 capitalize text-gray-600 text-xs">{r.status.replace("_", " ")}</td>
                     <td className="px-4 py-2 text-right space-x-3">
@@ -264,7 +264,7 @@ export default function SurveyRespondents() {
                           {m.is_primary && (
                             <span className="text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded">Primary</span>
                           )}
-                          <span className="text-xs text-gray-400">{m.respondent.phone_number}</span>
+                          <span className="text-xs text-gray-400">{m.respondent.phone_number || "—"}</span>
                         </div>
                       </li>
                     ))}
@@ -300,7 +300,7 @@ export default function SurveyRespondents() {
                 <RespondentForm
                   initial={{
                     full_name: modal.respondent.full_name,
-                    phone_number: modal.respondent.phone_number,
+                      phone_number: modal.respondent.phone_number,
                     email: modal.respondent.email ?? undefined,
                     preferred_language: modal.respondent.preferred_language,
                     status: modal.respondent.status,

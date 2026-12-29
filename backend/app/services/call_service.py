@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.call import CallSession, CallStatus
-from app.models.respondent import Respondent, RespondentGroup
+from app.models.respondent import Respondent, RespondentGroup, RespondentGroupMember, RespondentStatus
 from app.models.survey import Survey
 from app.schemas.call import CallCreate
 
@@ -25,6 +25,19 @@ def get_by_invite_token(db: Session, token: str, *, lock: bool = False) -> CallS
     if call is None:
         raise HTTPException(status_code=404, detail="Browser session invitation not found.")
     return call
+
+
+def require_active_target(db: Session, respondent_id: int | None, group_id: int | None) -> None:
+    if respondent_id is not None:
+        person = db.get(Respondent, respondent_id)
+        if person is None or person.status != RespondentStatus.active:
+            raise HTTPException(status_code=409, detail="Only active respondents can participate.")
+    elif group_id is not None:
+        statuses = list(db.scalars(select(Respondent.status).join(
+            RespondentGroupMember, RespondentGroupMember.respondent_id == Respondent.id
+        ).where(RespondentGroupMember.group_id == group_id)))
+        if not statuses or any(value != RespondentStatus.active for value in statuses):
+            raise HTTPException(status_code=409, detail="The group must contain only active respondents.")
 
 
 def create_call(db: Session, data: CallCreate, *, commit: bool = True) -> CallSession:
@@ -48,6 +61,7 @@ def create_call(db: Session, data: CallCreate, *, commit: bool = True) -> CallSe
                 detail="The selected group must belong to the selected survey.",
             )
 
+    require_active_target(db, data.respondent_id, data.respondent_group_id)
     call = CallSession(**data.model_dump(), status=CallStatus.scheduled)
     db.add(call)
     if commit:
@@ -79,7 +93,9 @@ def get_call(db: Session, call_id: int) -> CallSession:
 
 
 def cancel_call(db: Session, call_id: int) -> CallSession:
-    call = _get_call_or_404(db, call_id)
+    call = db.scalar(select(CallSession).where(CallSession.id == call_id).with_for_update())
+    if call is None:
+        raise HTTPException(status_code=404, detail="Browser session not found.")
     if call.status not in {CallStatus.scheduled, CallStatus.available}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

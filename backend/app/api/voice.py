@@ -19,7 +19,9 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
+from sqlalchemy import update
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.models.voice_session import (
@@ -137,13 +139,17 @@ async def voice_websocket(
         _validate_invite_access(db, session, invite_token)
         if session.call_session_id is not None:
             call = db.get(CallSession, session.call_session_id)
-            if call is None or call.status not in {CallStatus.accepted, CallStatus.in_progress}:
+            if call is None or call.status != CallStatus.accepted:
                 await websocket.close(code=1008)
                 return
-            if call.status == CallStatus.accepted:
-                call.status = CallStatus.in_progress
-                call.started_at = datetime.now(timezone.utc)
-                db.commit()
+            claimed = db.execute(update(CallSession).where(
+                CallSession.id == call.id, CallSession.status == CallStatus.accepted
+            ).values(status=CallStatus.in_progress, started_at=datetime.now(timezone.utc)))
+            if claimed.rowcount != 1:
+                db.rollback()
+                await websocket.close(code=1008)
+                return
+            db.commit()
 
         # Speak the stored opening greeting as soon as the browser connects. The
         # first respondent turn should be the language choice, not a hello prompt.
@@ -154,7 +160,7 @@ async def voice_websocket(
             greeting_audio = None
             try:
                 greeting_audio = base64.b64encode(
-                    text_to_speech(greeting, session.language)
+                    await run_in_threadpool(text_to_speech, greeting, session.language)
                 ).decode()
             except Exception:
                 # Keep the greeting visible even if TTS is temporarily unavailable.
@@ -202,7 +208,7 @@ async def voice_websocket(
                 }))
                 break
 
-            result = voice_service.process_turn(db, session, audio_bytes, text_input)
+            result = await run_in_threadpool(voice_service.process_turn, db, session, audio_bytes, text_input)
             audio_b64 = (
                 base64.b64encode(result["agent_audio"]).decode()
                 if result.get("agent_audio")
@@ -222,7 +228,8 @@ async def voice_websocket(
                 if session.call_session_id is not None:
                     call = db.get(CallSession, session.call_session_id)
                     if call and call.status == CallStatus.in_progress:
-                        call.status = CallStatus.failed if result["error"] else CallStatus.completed
+                        call.status = (CallStatus.failed if result["error"] else
+                                       CallStatus.stopped if session.status.value == "abandoned" else CallStatus.completed)
                         call.failure_reason = result["error"]
                         call.completed_at = datetime.now(timezone.utc)
                         from app.services.clarification_service import finish_for_call
@@ -240,9 +247,9 @@ async def voice_websocket(
                 from app.services.clarification_service import finish_for_call
                 finish_for_call(db, call.id)
                 db.commit()
-    except Exception as exc:
+    except Exception:
         try:
-            await websocket.send_text(json.dumps({"error": str(exc), "completed": False}))
+            await websocket.send_text(json.dumps({"error": "Voice session could not be processed.", "completed": False}))
         except Exception:
             pass
 

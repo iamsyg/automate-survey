@@ -52,6 +52,11 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
   const [state, setState] = useState<ConversationState>("INITIAL_GREETING");
   const [status, setStatus] = useState<ConnectionStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
+  const [audioUnavailable, setAudioUnavailable] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const completedRef = useRef(false);
 
   // Text fallback (testing without mic)
   const [textInput, setTextInput] = useState("");
@@ -69,27 +74,44 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
 
   // WebSocket
   const wsRef = useRef<WebSocket | null>(null);
+  const mountedRef = useRef(false);
 
   // Scroll
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (initialSession) return;
     surveyService.list(1, 100).then((r) => setSurveys(r.items)).catch(() => {});
-  }, []);
+  }, [initialSession]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  useEffect(() => () => {
-    liveRecognitionRef.current?.stop();
-    if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
-    wsRef.current?.close();
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      // StrictMode may immediately remount effects. Release resources only on a real unmount.
+      window.setTimeout(() => {
+        if (mountedRef.current) return;
+        liveRecognitionRef.current?.stop();
+        if (mediaRecorderRef.current?.state === "recording") mediaRecorderRef.current.stop();
+        wsRef.current?.close();
+        wsRef.current = null;
+        audioRef.current?.pause();
+      }, 0);
+    };
   }, []);
 
+  useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
+
   useEffect(() => {
-    if (initialSession) connectSession(initialSession);
-  }, [initialSession]);
+    if (!initialSession) return;
+    // React development StrictMode mounts effects twice. Start after its cleanup.
+    const timer = window.setTimeout(() => connectSession(initialSession), 0);
+    return () => window.clearTimeout(timer);
+  }, [initialSession?.id]);
 
   // ── Start session ────────────────────────────────────────────────────────
 
@@ -130,11 +152,12 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
         setError("The browser session ended, but the backend could not save its stopped status.");
       }
     }
+    completedRef.current = true;
     wsRef.current?.close();
     wsRef.current = null;
-    setStatus("idle");
+    setStatus(inviteToken ? "completed" : "idle");
     setSession(null);
-    setMessages([]);
+    if (!inviteToken) setMessages([]);
   }
 
   // ── Handle turn result ────────────────────────────────────────────────────
@@ -186,15 +209,19 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     if (result.agent_audio_b64) {
       playAudio(result.agent_audio_b64);
     }
+    setAudioUnavailable(Boolean(result.agent_text && !result.agent_audio_b64));
 
     if (result.completed) {
+      completedRef.current = true;
       setStatus("completed");
       wsRef.current?.close();
     }
   }, []);
 
   function connectSession(s: VoiceSession) {
+    if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) return;
     setError(null);
+    completedRef.current = false;
     setSession(s);
     setState(s.state as ConversationState);
     setMessages(s.messages as VoiceMessage[]);
@@ -214,7 +241,10 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     };
     ws.onclose = () => {
       if (wsRef.current !== ws) return;
-      setStatus((current) => current === "completed" || current === "error" ? current : "idle");
+      if (!completedRef.current) {
+        setError("The voice connection closed. Return to the invitation or contact the survey operator.");
+        setStatus("error");
+      }
     };
   }
 
@@ -226,9 +256,18 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     const blob = new Blob([bytes], { type: "audio/wav" });
     const url = URL.createObjectURL(blob);
+    audioRef.current?.pause();
     const audio = new Audio(url);
-    audio.play().catch(() => {});
-    audio.onended = () => URL.revokeObjectURL(url);
+    audioRef.current = audio;
+    setAudioUrl(url);
+    setPlaybackBlocked(false);
+    audio.play().catch(() => setPlaybackBlocked(true));
+  }
+
+  function replayAudio() {
+    if (!audioRef.current) return;
+    audioRef.current.currentTime = 0;
+    audioRef.current.play().then(() => setPlaybackBlocked(false)).catch(() => setPlaybackBlocked(true));
   }
 
   // ── Microphone ────────────────────────────────────────────────────────────
@@ -341,7 +380,7 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
   return (
     <div className="max-w-2xl space-y-5">
       <div>
-        <h2 className="text-xl font-semibold">Voice Test</h2>
+        <h2 className="text-xl font-semibold">{inviteToken ? "Survey session" : "Voice Test"}</h2>
         <p className="text-sm text-gray-500 mt-1">
           Browser-based voice conversation — no phone call required.
         </p>
@@ -422,6 +461,11 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
           {error}
         </p>
       )}
+      {audioUrl && <div className="space-y-1 text-sm text-gray-600">
+        {playbackBlocked && <p role="status">Audio playback was blocked. Press play to hear the assistant.</p>}
+        <button type="button" onClick={replayAudio} className="rounded border border-gray-300 px-3 py-1.5">Replay assistant audio</button>
+      </div>}
+      {audioUnavailable && <p className="text-sm text-gray-600">Audio is unavailable for this turn. Read the assistant's message in the transcript.</p>}
 
       {/* Transcript */}
       {messages.length > 0 && (
@@ -449,6 +493,8 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
       {isActive && (
         <div className="space-y-3">
           {micPermission === "unknown" && (
+            <div className="space-y-2">
+            <p className="text-sm text-gray-600">Enable your microphone to speak. Your browser will ask for permission. You can also type a response.</p>
             <button
               type="button"
               onClick={requestMic}
@@ -456,6 +502,7 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
             >
               Enable microphone
             </button>
+            </div>
           )}
           {micPermission === "denied" && (
             <p className="text-sm text-amber-700">Microphone access was denied. Allow it in your browser settings, or use text responses below.</p>
@@ -503,7 +550,7 @@ export default function VoiceTest({ initialSession, inviteToken }: { initialSess
       )}
 
       {status === "completed" && (
-        <button
+        inviteToken ? <p role="status" className="rounded bg-green-50 p-3 text-sm text-green-800">Session ended. Thank you for your time.</p> : <button
           onClick={stopSession}
           className="px-4 py-2 bg-gray-100 border border-gray-300 text-gray-700 text-sm rounded-md hover:bg-gray-50"
         >

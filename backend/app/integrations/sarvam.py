@@ -12,6 +12,8 @@ cleanly rather than failing mid-conversation.
 """
 
 import base64
+import binascii
+import time
 import httpx
 from app.core.config import settings
 
@@ -35,51 +37,87 @@ def _client() -> httpx.Client:
     return httpx.Client(
         base_url=SARVAM_BASE_URL,
         headers={"api-subscription-key": settings.SARVAM_API_KEY},
-        timeout=30.0,
+        timeout=httpx.Timeout(25.0, connect=5.0, write=15.0, pool=5.0),
     )
+
+
+def _post(path: str, operation: str, **kwargs) -> httpx.Response:
+    """Retry connection failures and explicit rate limits once. Never retry a read timeout."""
+    with _client() as client:
+        for attempt in range(2):
+            try:
+                response = client.post(path, **kwargs)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if attempt == 0:
+                    time.sleep(0.5)
+                    continue
+                raise SarvamError(f"{operation} could not connect to Sarvam.") from None
+            except httpx.HTTPError:
+                raise SarvamError(f"{operation} could not reach Sarvam in time.") from None
+            if response.status_code == 429 and attempt == 0:
+                try:
+                    delay = min(2.0, max(0.5, float(response.headers.get("Retry-After", "0.5"))))
+                except ValueError:
+                    delay = 0.5
+                time.sleep(delay)
+                continue
+            if not response.is_success:
+                # Provider bodies may contain user data or credentials.
+                raise SarvamError(f"{operation} failed with HTTP {response.status_code}.")
+            return response
+    raise SarvamError(f"{operation} failed.")
+
+
+def _json(response: httpx.Response, operation: str) -> dict:
+    try:
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError()
+        return payload
+    except (ValueError, TypeError):
+        raise SarvamError(f"{operation} returned an invalid response.") from None
 
 
 def speech_to_text(audio_bytes: bytes, language_code: str = "en-IN") -> str:
     """Convert browser-recorded WebM audio to text using Sarvam speech-to-text."""
-    with _client() as client:
-        response = client.post(
-            "/speech-to-text",
-            files={"file": ("audio.webm", audio_bytes, "audio/webm")},
-            data={"model": "saaras:v4", "language_code": language_code},
-        )
-        if response.status_code != 200:
-            raise SarvamError(f"STT failed: {response.status_code} {response.text}")
-        return response.json().get("transcript", "")
+    response = _post(
+        "/speech-to-text", "STT",
+        files={"file": ("audio.webm", audio_bytes, "audio/webm")},
+        data={"model": "saaras:v4", "language_code": language_code},
+    )
+    transcript = _json(response, "STT").get("transcript")
+    if not isinstance(transcript, str):
+        raise SarvamError("STT returned an invalid transcript.")
+    return transcript
 
 
 def generate_response(messages: list[dict], system_prompt: str) -> str:
     """Generate a conversational response using Sarvam-105B Conversations."""
-    with _client() as client:
-        payload = {
-            "model": "sarvam-105b-conversations",
-            "messages": [{"role": "system", "content": system_prompt}] + messages,
-            "temperature": 0.3,
-            "max_tokens": 300,
-        }
-        response = client.post("/v2/chat/completions", json=payload)
-        if response.status_code != 200:
-            raise SarvamError(f"LLM failed: {response.status_code} {response.text}")
-        return response.json()["choices"][0]["message"]["content"].strip()
+    payload = {
+        "model": "sarvam-105b-conversations",
+        "messages": [{"role": "system", "content": system_prompt}] + messages,
+        "temperature": 0.3,
+        "max_tokens": 300,
+    }
+    data = _json(_post("/v2/chat/completions", "LLM", json=payload), "LLM")
+    try:
+        return data["choices"][0]["message"]["content"].strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise SarvamError("LLM returned an invalid response.") from None
 
 
 def text_to_speech(text: str, language_code: str = "en-IN") -> bytes:
     """Convert text to speech audio using Sarvam Bulbul v4 Flash. Returns WAV bytes."""
-    with _client() as client:
-        payload = {
-            "inputs": [text],
-            "target_language_code": language_code,
-            "speaker": "shubh_enhi_ads",
-            "model": "bulbul:v4-flash",
-        }
-        response = client.post("/text-to-speech", json=payload)
-        if response.status_code != 200:
-            raise SarvamError(f"TTS failed: {response.status_code} {response.text}")
-        audios = response.json().get("audios", [])
-        if not audios:
-            raise SarvamError("TTS returned no audio data")
-        return base64.b64decode(audios[0])
+    payload = {
+        "inputs": [text],
+        "target_language_code": language_code,
+        "speaker": "shubh_enhi_ads",
+        "model": "bulbul:v4-flash",
+    }
+    audios = _json(_post("/text-to-speech", "TTS", json=payload), "TTS").get("audios")
+    try:
+        if not isinstance(audios, list) or not audios:
+            raise ValueError()
+        return base64.b64decode(audios[0], validate=True)
+    except (ValueError, TypeError, binascii.Error):
+        raise SarvamError("TTS returned invalid audio data.") from None
