@@ -20,6 +20,7 @@ from app.api.calls import router as calls_router
 from app.api.voice import router as voice_router
 from app.api.browser_sessions import router as browser_sessions_router
 from app.api.responses import router as responses_router
+from app.api.reconciliation import router as reconciliation_router
 from app.core.database import get_session_local
 from app.services.call_service import process_due_browser_sessions
 
@@ -67,3 +68,4 @@ app.include_router(calls_router)
 app.include_router(voice_router)
 app.include_router(browser_sessions_router)
 app.include_router(responses_router)
+app.include_router(reconciliation_router)

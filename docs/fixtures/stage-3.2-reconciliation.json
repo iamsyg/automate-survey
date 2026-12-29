@@ -1,0 +1,40 @@
+{
+  "rule_examples": [
+    { "question_id": 2, "respondent_group_id": 1 },
+    { "question_id": 2, "respondent_ids": [1, 2] }
+  ],
+  "comparison_examples": [
+    {
+      "status": "consistent",
+      "explanation": "All confirmed answers agree.",
+      "compared_values": [
+        { "respondent_id": 1, "respondent_name": "Alice", "response_id": 1, "value": 32 },
+        { "respondent_id": 2, "respondent_name": "Bob", "response_id": 2, "value": 32 }
+      ]
+    },
+    {
+      "status": "needs_clarification",
+      "explanation": "Confirmed answers differ. Review the linked responses for clarification.",
+      "compared_values": [
+        { "respondent_id": 1, "respondent_name": "Alice", "response_id": 1, "value": 32 },
+        { "respondent_id": 2, "respondent_name": "Bob", "response_id": 2, "value": 35 }
+      ]
+    },
+    {
+      "status": "incomplete",
+      "explanation": "One or more configured respondents have no usable answer.",
+      "compared_values": [
+        { "respondent_id": 1, "respondent_name": "Alice", "response_id": 1, "value": 32 },
+        { "respondent_id": 2, "respondent_name": "Bob", "response_id": null, "value": null }
+      ]
+    },
+    {
+      "status": "human_review",
+      "explanation": "One or more answers have not been confirmed.",
+      "compared_values": [
+        { "respondent_id": 1, "respondent_name": "Alice", "response_id": 1, "value": 32 },
+        { "respondent_id": 2, "respondent_name": "Bob", "response_id": 2, "value": 32 }
+      ]
+    }
+  ]
+}

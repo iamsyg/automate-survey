@@ -80,3 +80,23 @@ Response:
 ```json
 { "error": "string" }
 ```
+
+## Configure comparisons
+
+Reconciliation runs only for explicitly configured questions and respondent scopes. A group rule compares the group's current members. An independent rule compares only the listed respondent IDs.
+
+`POST /api/surveys/{survey_id}/reconciliation/rules`
+
+```json
+{ "question_id": 2, "respondent_group_id": 1 }
+```
+
+```json
+{ "question_id": 2, "respondent_ids": [1, 2] }
+```
+
+Provide exactly one scope. Independent scopes require at least two distinct respondents from the survey. The question and group must also belong to the survey. Duplicate rules return `409`.
+
+`GET /api/surveys/{survey_id}/reconciliation/rules` lists rules. `DELETE /api/surveys/{survey_id}/reconciliation/rules/{rule_id}` removes a rule and its result. Creating a rule calculates its result immediately.
+
+For each respondent, the latest response by creation time is used. Missing values produce `incomplete`. Unconfirmed answers produce `human_review`. Confirmed or corrected answers are compared by value, ignoring case and repeated whitespace for text. Differing values produce `needs_clarification`. The service recalculates affected rules when answers are captured, confirmed or corrected, and when group membership changes.
