@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ReconciliationResult, ComparedValue } from "../types/reconciliation";
 import ReconciliationStatusBadge from "./ReconciliationStatusBadge";
+import ClarificationPanel from "./ClarificationPanel";
 
 interface Props {
   result: ReconciliationResult;
@@ -118,6 +119,7 @@ export default function ReconciliationCard({ result }: Props) {
             Key: <code className="bg-gray-100 px-1 rounded">{result.question_key}</code>
             {" · "}Updated {new Date(result.updated_at).toLocaleString()}
           </p>
+          <ClarificationPanel key={`${result.survey_id}:${result.id}`} result={result} />
         </div>
       )}
     </div>

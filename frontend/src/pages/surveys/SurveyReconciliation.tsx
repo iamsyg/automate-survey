@@ -111,6 +111,16 @@ export default function SurveyReconciliation() {
               Using mock data
             </span>
           )}
+          {!USE_MOCK && (
+            <button
+              type="button"
+              onClick={() => load(page)}
+              disabled={loading || recalculating}
+              className="px-3 py-1.5 text-xs border border-gray-300 rounded hover:bg-gray-50 disabled:opacity-50"
+            >
+              Refresh results
+            </button>
+          )}
           <button
             onClick={handleRecalculate}
             disabled={recalculating}

@@ -225,6 +225,8 @@ async def voice_websocket(
                         call.status = CallStatus.failed if result["error"] else CallStatus.completed
                         call.failure_reason = result["error"]
                         call.completed_at = datetime.now(timezone.utc)
+                        from app.services.clarification_service import finish_for_call
+                        finish_for_call(db, call.id)
                         db.commit()
                 break
 
@@ -235,6 +237,8 @@ async def voice_websocket(
                 call.status = CallStatus.failed
                 call.failure_reason = "The respondent browser session disconnected unexpectedly."
                 call.completed_at = datetime.now(timezone.utc)
+                from app.services.clarification_service import finish_for_call
+                finish_for_call(db, call.id)
                 db.commit()
     except Exception as exc:
         try:

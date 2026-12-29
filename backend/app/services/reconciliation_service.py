@@ -145,6 +145,8 @@ def _recalculate_rule(db: Session, rule: ReconciliationRule) -> ReconciliationRe
     db.flush()
     result.sources.extend(ReconciliationSource(response_id=response_id) for response_id in sources)
     db.flush()
+    from app.services.clarification_service import resolve_consistent
+    resolve_consistent(db, result)
     return result
 
 

@@ -133,3 +133,51 @@
 
 ### Workflow documentation
 - File: `docs/stage_workflow_3.2.md`
+
+## Stage 3.3 — Clarification Backend
+
+**Status:** Implemented — Pending Approval
+**User approval:** Pending
+
+### Features and decisions
+- Added clarification requests linked to a reconciliation result, respondent, question, original response and follow-up answer.
+- Generated prompts from the configured question. Each follow-up asks only that question and stores its answer as a new response.
+- Added create, list, detail, schedule, cancel and resolve APIs. A unique active key prevents duplicate requests for the same result and respondent.
+- Recalculated reconciliation through the existing response flow. A confirmed follow-up that makes the comparison consistent resolves the request. Other answers remain available for review.
+- Recorded manual resolution notes without changing the calculated comparison or original answers.
+
+### Database and API
+- Migration `0010_clarification_requests` adds the clarification table and its links. It was applied to the local Docker database.
+- Added `docs/api-contracts/stage-3.3.md` with request shapes, states and transitions for frontend integration.
+- Added example payloads in `docs/fixtures/stage-3.3-clarification.json`.
+
+### Verification and limitations
+- Full workflow verification and automated tests remain pending.
+- The frontend contract is documented for the frontend owner to review.
+- Follow-up invitations must be shared with the selected respondent through the existing invitation workflow.
+
+### Workflow documentation
+- File: `docs/stage_workflow_3.3.md`
+
+
+## Stage 3.3 — Clarification Frontend
+
+**Status:** Implemented — Pending Approval
+
+**User approval:** Pending
+
+### Features and decisions
+1. Added clarification controls to expanded reconciliation cards to keep review beside the comparison.
+2. Added respondent selection, request creation, scheduling, invitation copying, cancellation and resolution notes.
+3. Added request and result refresh controls to retrieve changes after a browser follow-up.
+4. Restricted actions by request status and displayed API errors. Mock mode keeps clarification actions disabled because they require persistent API data.
+
+### API and dependencies
+1. Connected the existing Stage 3.3 clarification endpoints. No new database migration or frontend dependency was added for the frontend.
+
+### Verification and limitations
+1. Frontend TypeScript compilation completed successfully.
+2. Live browser follow-up verification remains pending. Invitations must be shared with the selected respondent.
+
+### Workflow documentation
+1. File `docs/stage_workflow_3.3.md`.
