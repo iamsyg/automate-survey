@@ -108,3 +108,28 @@
 
 ### Approval
 - User approval: Pending
+
+## Stage 3.2 — Response Reconciliation Backend
+
+**Status:** Implemented — Pending Approval
+**User approval:** Pending
+
+### Features and decisions
+- Added explicit comparison rules for a question and either a respondent group or a set of respondent IDs. Independent respondents are compared only when configured together.
+- Added deterministic classification for consistent, conflicting, missing and unconfirmed answers. Text comparison ignores case and repeated whitespace.
+- Stored result snapshots and links to source responses. Original responses remain unchanged.
+- Recalculated affected rules when answers are captured, confirmed or corrected, and when group membership or respondent records change.
+
+### Database and API
+- Migration `0009_response_reconciliation` adds rules, results, source links and the status enum. It was applied to the local Docker database.
+- Added the Stage 3.2 list, detail and recalculation endpoints, plus endpoints to create, list and delete comparison rules.
+- Added example payloads in `docs/fixtures/stage-3.2-reconciliation.json` and documented rule configuration in the API contract.
+
+### Verification and limitations
+- Temporary isolated checks for three reconciliation scenarios passed before the temporary test file was removed.
+- The full backend suite was not run. Automatic approval review rejected that command because the request did not explicitly ask to run tests and the developer instructions restrict test execution.
+- Group-only call responses cannot be attributed to individual members and are excluded from comparisons. Schedule individual responses for each configured participant.
+- Frontend integration and user approval remain pending.
+
+### Workflow documentation
+- File: `docs/stage_workflow_3.2.md`

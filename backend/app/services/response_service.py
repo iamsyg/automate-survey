@@ -158,7 +158,11 @@ def save_answer(
 
 
 def save_confirmed_answer(db: Session, voice_session: VoiceSession, question_key: str, transcript: str) -> SurveyResponse | None:
-    return save_answer(db, voice_session, question_key, transcript, confirmed=True)
+    response = save_answer(db, voice_session, question_key, transcript, confirmed=True)
+    if response is not None:
+        from app.services.reconciliation_service import recalculate
+        recalculate(db, response.survey_id, response.question_id)
+    return response
 
 
 def _response_query():
@@ -218,7 +222,7 @@ def get_response(db: Session, response_id: int) -> dict[str, Any]:
 
 
 def correct_response(db: Session, response_id: int, corrected_value: dict[str, Any], note: str | None) -> dict[str, Any]:
-    response = db.execute(_response_query().where(SurveyResponse.id == response_id).with_for_update()).scalars().unique().one_or_none()
+    response = db.execute(select(SurveyResponse).where(SurveyResponse.id == response_id).with_for_update()).scalar_one_or_none()
     if response is None:
         raise HTTPException(status_code=404, detail=f"Response {response_id} not found")
     try:
@@ -230,5 +234,7 @@ def correct_response(db: Session, response_id: int, corrected_value: dict[str, A
     db.add(correction)
     response.confirmed_value = {"value": value}
     response.status = ResponseStatus.corrected
+    from app.services.reconciliation_service import recalculate
+    recalculate(db, response.survey_id, response.question_id)
     db.commit()
     return get_response(db, response.id)

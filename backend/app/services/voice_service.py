@@ -40,6 +40,7 @@ from app.models.voice_session import (
 )
 from app.services.questionnaire_service import get_survey_questionnaire
 from app.services.response_service import save_answer, save_confirmed_answer
+from app.services.reconciliation_service import recalculate as recalculate_reconciliation
 
 
 # ── Language code mapping ────────────────────────────────────────────────────
@@ -225,9 +226,11 @@ def process_turn(
         if transcript:
             _add_message(db, session, MessageRole.respondent, transcript, question_key=answer_question_key)
             if answer_question_key:
-                save_answer(
+                response = save_answer(
                     db, session, answer_question_key, transcript, confirmed=False
                 )
+                if response is not None:
+                    recalculate_reconciliation(db, response.survey_id, response.question_id)
 
         # 3. Advance state machine
         confirming_question_key = None

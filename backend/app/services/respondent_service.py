@@ -52,6 +52,8 @@ def update_respondent(db: Session, respondent_id: int, data: RespondentUpdate) -
     respondent = _get_respondent_or_404(db, respondent_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(respondent, field, value)
+    from app.services.reconciliation_service import recalculate
+    recalculate(db, respondent.survey_id)
     db.commit()
     db.refresh(respondent)
     return respondent
@@ -59,7 +61,10 @@ def update_respondent(db: Session, respondent_id: int, data: RespondentUpdate) -
 
 def delete_respondent(db: Session, respondent_id: int) -> None:
     respondent = _get_respondent_or_404(db, respondent_id)
+    survey_id = respondent.survey_id
     db.delete(respondent)
+    from app.services.reconciliation_service import recalculate
+    recalculate(db, survey_id)
     db.commit()
 
 
@@ -128,6 +133,8 @@ def add_member_to_group(
         is_primary=data.is_primary,
     )
     db.add(member)
+    from app.services.reconciliation_service import recalculate
+    recalculate(db, group.survey_id)
     db.commit()
     db.refresh(group)
     return group
