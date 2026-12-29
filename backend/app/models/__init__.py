@@ -5,3 +5,4 @@ from app.models.call import CallSession  # noqa: F401
 from app.models.voice_session import VoiceSession, ConversationMessage  # noqa: F401
 from app.models.response import SurveyResponse, ResponseCorrection  # noqa: F401
 from app.models.reconciliation import ReconciliationRule, ReconciliationResult, ReconciliationSource  # noqa: F401
+from app.models.clarification import Clarification  # noqa: F401

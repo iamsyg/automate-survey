@@ -1,0 +1,23 @@
+{
+  "create": { "respondent_id": 2 },
+  "schedule": { "scheduled_at": "2026-12-30T10:00:00Z" },
+  "resolve": { "note": "Reviewed with the respondent." },
+  "pending": {
+    "id": 1,
+    "survey_id": 1,
+    "reconciliation_id": 4,
+    "respondent_id": 2,
+    "question_id": 3,
+    "source_response_id": 7,
+    "answer_response_id": null,
+    "call_session_id": null,
+    "prompt": "Please clarify your answer to this question: What is your age in years?",
+    "status": "pending",
+    "resolution_note": null,
+    "created_at": "2026-12-28T10:00:00Z",
+    "updated_at": "2026-12-28T10:00:00Z",
+    "resolved_at": null,
+    "scheduled_at": null,
+    "invite_token": null
+  }
+}

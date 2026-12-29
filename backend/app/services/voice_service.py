@@ -76,13 +76,24 @@ SYSTEM_PROMPT = (
 def create_voice_session(
     db: Session, survey_id: int, call_session_id: int | None = None
 ) -> VoiceSession:
-    questionnaire = get_survey_questionnaire(db, survey_id)
+    from app.services.clarification_service import for_call
+    from app.models.questionnaire import Question, Questionnaire
+
+    clarification = for_call(db, call_session_id) if call_session_id is not None else None
+    question_index = 0
+    if clarification:
+        question = db.get(Question, clarification.question_id)
+        questionnaire = db.get(Questionnaire, question.questionnaire_id)
+        questions = sorted(questionnaire.questions, key=lambda q: q.display_order)
+        question_index = next(i for i, q in enumerate(questions) if q.id == question.id)
+    else:
+        questionnaire = get_survey_questionnaire(db, survey_id)
     session = VoiceSession(
         survey_id=survey_id,
         questionnaire_id=questionnaire.id,
         call_session_id=call_session_id,
         state=ConversationState.INITIAL_GREETING,
-        current_question_index=0,
+        current_question_index=question_index,
         status=VoiceSessionStatus.active,
     )
     db.add(session)
@@ -120,6 +131,8 @@ def stop_voice_session(db: Session, session_id: int) -> VoiceSession:
             if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
                 call.status = CallStatus.completed
                 call.completed_at = datetime.now(timezone.utc)
+            from app.services.clarification_service import finish_for_call
+            finish_for_call(db, session.call_session_id)
         db.commit()
     return get_voice_session(db, session_id)
 
@@ -231,6 +244,8 @@ def process_turn(
                 )
                 if response is not None:
                     recalculate_reconciliation(db, response.survey_id, response.question_id)
+                    from app.services.clarification_service import link_answer
+                    link_answer(db, session.call_session_id, response, confirmed=False)
 
         # 3. Advance state machine
         confirming_question_key = None
@@ -255,7 +270,14 @@ def process_turn(
                 .limit(1)
             ).scalar_one_or_none()
             if answer_message is not None:
-                save_confirmed_answer(db, session, confirming_question_key, answer_message.content)
+                response = save_confirmed_answer(db, session, confirming_question_key, answer_message.content)
+                if response is not None:
+                    from app.services.clarification_service import link_answer
+                    link_answer(db, session.call_session_id, response, confirmed=True)
+
+        if result["completed"] and session.call_session_id is not None:
+            from app.services.clarification_service import finish_for_call
+            finish_for_call(db, session.call_session_id)
 
         # 4. Store agent message
         _add_message(db, session, MessageRole.agent, agent_text)
@@ -352,6 +374,12 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
 
     if state == ConversationState.ANSWER_CONFIRMATION:
         if _is_affirmative(transcript or ""):
+            if session.call_session_id is not None:
+                from app.services.clarification_service import for_call
+                if for_call(db, session.call_session_id):
+                    session.state = ConversationState.COMPLETED
+                    session.status = VoiceSessionStatus.completed
+                    return "Thank you for clarifying your answer. Goodbye!"
             session.current_question_index += 1
             q = _current_question(db, session)
             if q is None:
@@ -427,13 +455,20 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
         return "Thank you for completing the survey. Goodbye!"
     session.state = ConversationState.ANSWER_CAPTURE
 
+    prompt = q.question_text
+    if session.call_session_id is not None:
+        from app.services.clarification_service import for_call
+        clarification = for_call(db, session.call_session_id)
+        if clarification:
+            prompt = clarification.prompt
+
     try:
         messages = _conversation_history(db, session)
         messages.append({
             "role": "user",
             "content": (
                 "Use the conversation so far to keep a natural tone. Ask only this next "
-                f"configured survey question, without adding another question: {q.question_text}"
+                f"configured survey question, without adding another question: {prompt}"
             ),
         })
         agent_text = generate_response(
@@ -441,7 +476,7 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
             system_prompt=SYSTEM_PROMPT,
         )
     except Exception:
-        agent_text = q.question_text
+        agent_text = prompt
 
     _add_message(db, session, MessageRole.agent, agent_text, question_key=q.question_key)
     return agent_text

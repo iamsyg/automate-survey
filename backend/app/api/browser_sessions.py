@@ -71,6 +71,8 @@ def accept_invitation(token: str, db: Session = Depends(get_db)):
         call.status = CallStatus.failed
         call.failure_reason = "Could not create the browser voice session."
         call.completed_at = datetime.now(timezone.utc)
+        from app.services.clarification_service import cancel_for_call
+        cancel_for_call(db, call.id, "Could not create the follow-up voice session.")
         db.commit()
         raise
 
@@ -82,4 +84,6 @@ def decline_invitation(token: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=409, detail="This browser session is not available to decline.")
     call.status = CallStatus.declined
     call.completed_at = datetime.now(timezone.utc)
+    from app.services.clarification_service import cancel_for_call
+    cancel_for_call(db, call.id, "The respondent declined the follow-up session.")
     db.commit()

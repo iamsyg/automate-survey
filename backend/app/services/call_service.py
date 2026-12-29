@@ -27,7 +27,7 @@ def get_by_invite_token(db: Session, token: str, *, lock: bool = False) -> CallS
     return call
 
 
-def create_call(db: Session, data: CallCreate) -> CallSession:
+def create_call(db: Session, data: CallCreate, *, commit: bool = True) -> CallSession:
     survey = db.get(Survey, data.survey_id)
     if survey is None:
         raise HTTPException(status_code=404, detail=f"Survey {data.survey_id} not found")
@@ -50,8 +50,11 @@ def create_call(db: Session, data: CallCreate) -> CallSession:
 
     call = CallSession(**data.model_dump(), status=CallStatus.scheduled)
     db.add(call)
-    db.commit()
-    db.refresh(call)
+    if commit:
+        db.commit()
+        db.refresh(call)
+    else:
+        db.flush()
     return call
 
 
@@ -84,6 +87,8 @@ def cancel_call(db: Session, call_id: int) -> CallSession:
         )
     call.status = CallStatus.cancelled
     call.completed_at = datetime.now(timezone.utc)
+    from app.services.clarification_service import cancel_for_call
+    cancel_for_call(db, call.id)
     db.commit()
     db.refresh(call)
     return call
