@@ -1,0 +1,37 @@
+{
+  "summary": {
+    "survey_id": 1,
+    "survey_name": "Housing survey",
+    "survey_status": "active",
+    "status": "pending",
+    "note": null,
+    "reviewer": null,
+    "decided_at": null,
+    "reviewed_at": null,
+    "respondent_count": 2,
+    "record_count": 2,
+    "completed_records": 2,
+    "response_count": 2,
+    "pending_records": 2,
+    "reviewed_records": 0,
+    "verification_records": 0,
+    "discrepancy_count": 1,
+    "unresolved_clarifications": 1
+  },
+  "update": {
+    "status": "needs_verification",
+    "note": "Confirm the age with the respondent.",
+    "reviewer": "Reviewer A",
+    "call_session_id": 2
+  },
+  "audit": {
+    "id": 1,
+    "survey_id": 1,
+    "call_session_id": 2,
+    "previous_status": "pending",
+    "status": "needs_verification",
+    "note": "Confirm the age with the respondent.",
+    "reviewer": "Reviewer A",
+    "created_at": "2026-12-28T10:00:00Z"
+  }
+}

@@ -181,3 +181,35 @@
 
 ### Workflow documentation
 1. File `docs/stage_workflow_3.3.md`.
+
+
+## Stage 4.1 — Survey Review Dashboard
+
+**Status:** Implemented — Pending Approval
+
+**User approval:** Pending
+
+### 1. Backend
+1. Added survey review listing, detail and decision endpoints under `/api/reviews`.
+2. Used call sessions as reviewable records and kept survey decisions separate from record decisions.
+3. Stored decisions as append-only audit entries with previous status, notes, reviewer labels and timestamps.
+4. Returned response corrections, transcripts, discrepancies and clarification history without modifying source answers.
+
+### 2. Frontend
+1. Replaced the Review placeholder with a searchable, filterable dashboard.
+2. Added survey and record decisions, evidence views, clarification history and paginated audit history.
+3. Added an in-memory review fixture for mock mode.
+
+### 3. Database and API
+1. Added migration `0011_review_audits` for the audit table and status enum.
+2. Added the API contract and example payloads in `docs/api-contracts/stage-4.1.md` and `docs/fixtures/stage-4.1-review.json`.
+3. No new dependencies were added.
+
+### 4. Verification and limitations
+1. Python compilation, review service import, TypeScript compilation and whitespace checks succeeded.
+2. Full application startup and migration against PostgreSQL remain unverified. The local environment lacks APScheduler, package download failed, and Docker access was denied.
+3. Automated tests and live workflow verification remain pending.
+4. Reviewer names are operator-provided and are not authenticated.
+
+### 5. Workflow documentation
+1. File `docs/stage_workflow_4.1.md`.
