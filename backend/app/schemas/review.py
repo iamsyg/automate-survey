@@ -66,6 +66,7 @@ class ReviewMessage(BaseModel):
     id: int
     role: str
     content: str
+    english_text: str | None = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

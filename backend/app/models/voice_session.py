@@ -76,6 +76,7 @@ class ConversationMessage(Base):
         SAEnum(MessageRole, name="messagerole"), nullable=False
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    english_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     question_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

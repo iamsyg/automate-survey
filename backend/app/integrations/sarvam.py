@@ -4,6 +4,7 @@ Sarvam AI integration.
 Wraps three Sarvam APIs:
   - Saaras v4                  : Speech-to-Text
   - Bulbul v4 Flash            : Text-to-Speech
+  - Mayura v1                  : text translation
   - Sarvam-105B Conversations  : LLM conversation
 
 All calls are replaceable via the service interface. If SARVAM_API_KEY is not
@@ -91,6 +92,34 @@ def speech_to_text(audio_bytes: bytes, language_code: str = "en-IN") -> str:
     return transcript
 
 
+def translate_text(text: str, source: str, target: str, *, mode: str = "modern-colloquial") -> str:
+    """Translate with Mayura, respecting its 1,000 character request limit."""
+    if not text.strip() or source == target:
+        return text
+    parts = []
+    remaining = text.strip()
+    while remaining:
+        if len(remaining) <= 1000:
+            part, remaining = remaining, ""
+        else:
+            split_at = max(remaining.rfind(" ", 0, 1001), remaining.rfind("\n", 0, 1001))
+            if split_at <= 0:
+                raise SarvamError("Translation input contains a word longer than the API limit.")
+            part, remaining = remaining[:split_at], remaining[split_at:].lstrip()
+        payload = {
+            "input": part,
+            "source_language_code": source,
+            "target_language_code": target,
+            "model": "mayura:v1",
+            "mode": mode,
+        }
+        translated = _json(_post("/translate", "Translation", json=payload), "Translation").get("translated_text")
+        if not isinstance(translated, str) or not translated.strip():
+            raise SarvamError("Translation returned invalid text.")
+        parts.append(translated.strip())
+    return " ".join(parts)
+
+
 def generate_response(messages: list[dict], system_prompt: str) -> str:
     """Generate a conversational response using Sarvam-105B Conversations."""
     payload = {
@@ -109,8 +138,8 @@ def generate_response(messages: list[dict], system_prompt: str) -> str:
 def text_to_speech(text: str, language_code: str = "en-IN") -> bytes:
     """Convert text to speech audio using Sarvam Bulbul v4 Flash. Returns WAV bytes."""
     payload = {
-        "inputs": [text],
-        "target_language_code": language_code,
+        "text": text,
+        "language_code": language_code,
         "speaker": "shubh_enhi_ads",
         "model": "bulbul:v4-flash",
     }

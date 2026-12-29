@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
+from app.core.languages import LANGUAGES
 from app.models.voice_session import (
     ConversationMessage,
     ConversationState,
@@ -52,6 +53,7 @@ class MessageOut(BaseModel):
     id: int
     role: str
     content: str
+    english_text: str | None = None
     question_key: str | None
     created_at: str
 
@@ -74,6 +76,11 @@ class SessionOut(BaseModel):
 
 
 # ── REST endpoints ────────────────────────────────────────────────────────────
+
+@router.get("/languages")
+def list_languages():
+    return [{"code": code, "name": name, "native_name": native} for code, name, native in LANGUAGES]
+
 
 @router.post("/sessions", response_model=SessionOut, status_code=201)
 def create_session(data: CreateSessionRequest, db: Session = Depends(get_db)):
@@ -120,6 +127,8 @@ def text_turn(session_id: int, data: TextTurnRequest, db: Session = Depends(get_
         "transcript": result["transcript"],
         "completed": result["completed"],
         "error": result["error"],
+        "retryable": result.get("retryable", False),
+        "language": result.get("language"),
     }
 
 
@@ -222,9 +231,11 @@ async def voice_websocket(
                 "transcript": result["transcript"],
                 "completed": result["completed"],
                 "error": result["error"],
+                "retryable": result.get("retryable", False),
+                "language": result.get("language"),
             }))
 
-            if result["completed"] or result["error"]:
+            if result["completed"] or (result["error"] and not result.get("retryable")):
                 if session.call_session_id is not None:
                     call = db.get(CallSession, session.call_session_id)
                     if call and call.status == CallStatus.in_progress:
@@ -280,6 +291,7 @@ def _session_out(session: VoiceSession) -> dict:
                 "id": m.id,
                 "role": m.role,
                 "content": m.content,
+                "english_text": m.english_text,
                 "question_key": m.question_key,
                 "created_at": m.created_at.isoformat(),
             }

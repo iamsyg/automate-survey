@@ -1,10 +1,14 @@
 import api from "./api";
-import type { VoiceSession, TurnResult } from "../types/voice";
+import type { VoiceSession, TurnResult, VoiceLanguage } from "../types/voice";
 
 const WS_BASE = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000")
   .replace(/^http/, "ws");
 
 export const voiceService = {
+  listLanguages(): Promise<VoiceLanguage[]> {
+    return api.get<VoiceLanguage[]>("/api/voice/languages").then((r) => r.data);
+  },
+
   createSession(surveyId: number): Promise<VoiceSession> {
     return api
       .post<VoiceSession>("/api/voice/sessions", { survey_id: surveyId })

@@ -66,7 +66,7 @@ export interface ReviewRecord extends ReviewDecision {
   call_status: string;
   scheduled_at: string;
   responses: ReviewResponse[];
-  transcript: Array<{ id: number; role: string; content: string; created_at: string }>;
+  transcript: Array<{ id: number; role: string; content: string; english_text?: string | null; created_at: string }>;
 }
 
 export interface ReviewClarification {

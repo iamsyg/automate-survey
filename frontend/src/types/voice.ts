@@ -14,6 +14,7 @@ export interface VoiceMessage {
   id: number;
   role: MessageRole;
   content: string;
+  english_text?: string | null;
   question_key: string | null;
   created_at: string;
 }
@@ -38,4 +39,12 @@ export interface TurnResult {
   transcript: string | null;
   completed: boolean;
   error: string | null;
+  retryable?: boolean;
+  language?: string | null;
+}
+
+export interface VoiceLanguage {
+  code: string;
+  name: string;
+  native_name: string;
 }
