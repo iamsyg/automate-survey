@@ -34,7 +34,7 @@ from app.integrations.sarvam import (
     translate_text,
 )
 from app.models.questionnaire import Questionnaire
-from app.models.call import CallSession, CallStatus
+from app.models.call import CallSession, CallStatus, CallType
 from app.models.voice_session import (
     ConversationMessage,
     ConversationState,
@@ -42,8 +42,8 @@ from app.models.voice_session import (
     VoiceSession,
     VoiceSessionStatus,
 )
-from app.services.questionnaire_service import get_survey_questionnaire
-from app.services.response_service import save_answer, save_confirmed_answer
+from app.services.questionnaire_service import DEFAULT_QUESTIONNAIRE_NAME, get_survey_questionnaire
+from app.services.response_service import extract_answer, save_answer, save_confirmed_answer
 from app.services.reconciliation_service import recalculate as recalculate_reconciliation
 
 
@@ -164,6 +164,14 @@ def _get_questionnaire(db: Session, session: VoiceSession) -> Questionnaire:
     ).scalar_one()
 
 
+def _is_basic_survey(db: Session, session: VoiceSession) -> bool:
+    if session.call_session_id is not None:
+        call = db.get(CallSession, session.call_session_id)
+        if call and call.call_type == CallType.follow_up:
+            return False
+    return _get_questionnaire(db, session).name == DEFAULT_QUESTIONNAIRE_NAME
+
+
 def _conversation_history(db: Session, session: VoiceSession) -> list[dict[str, str]]:
     """Load persisted turns as OpenAI-compatible messages for Sarvam."""
     stored_messages = db.execute(
@@ -263,16 +271,23 @@ def process_turn(
 
         # 2. Store respondent message and tie questionnaire answers to their configured key.
         answer_question_key = None
+        extraction = None
+        invalid_answer = False
+        basic_capture = turn_state == ConversationState.ANSWER_CAPTURE and _is_basic_survey(db, session)
         if transcript and session.state == ConversationState.ANSWER_CAPTURE and not _is_stop_request(english_transcript or ""):
             question = _current_question(db, session)
-            answer_question_key = question.question_key if question is not None else None
+            if question and basic_capture:
+                extraction = extract_answer(question, english_transcript or transcript)
+                invalid_answer = extraction[0] is None
+            if question and not invalid_answer:
+                answer_question_key = question.question_key
         if transcript:
             _add_message(db, session, MessageRole.respondent, transcript, question_key=answer_question_key,
                          english_text=english_transcript if session.language != DEFAULT_LANGUAGE else None)
             if answer_question_key:
                 response = save_answer(
                     db, session, answer_question_key, english_transcript or transcript, confirmed=False,
-                    source_transcript=transcript,
+                    source_transcript=transcript, extraction=extraction,
                 )
                 if response is not None:
                     recalculate_reconciliation(db, response.survey_id, response.question_id)
@@ -285,7 +300,11 @@ def process_turn(
         if is_confirming_answer:
             question = _current_question(db, session)
             confirming_question_key = question.question_key if question is not None else None
-        agent_text = _advance_state(db, session, transcript if turn_state == ConversationState.LANGUAGE_SELECTION else english_transcript)
+        if invalid_answer:
+            question = _current_question(db, session)
+            agent_text = f"Sorry, I couldn't record that answer. {question.question_text}"
+        else:
+            agent_text = _advance_state(db, session, transcript if turn_state == ConversationState.LANGUAGE_SELECTION else english_transcript)
         result["state"] = session.state
         result["completed"] = session.state == ConversationState.COMPLETED
 
@@ -384,6 +403,8 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
         if lang is None:
             return get_initial_agent_text(session)
         session.language = lang
+        if _is_basic_survey(db, session):
+            return _ask_next_question(db, session)
         session.state = ConversationState.PURPOSE_AND_CONSENT
         return (
             "This survey will ask you a few questions. "
@@ -412,6 +433,14 @@ def _advance_state(db: Session, session: VoiceSession, transcript: str | None) -
             session.state = ConversationState.COMPLETED
             session.status = VoiceSessionStatus.completed
             return "Thank you for completing the survey. Your responses have been recorded. Goodbye!"
+
+        if _is_basic_survey(db, session):
+            session.current_question_index += 1
+            if _current_question(db, session) is None:
+                session.state = ConversationState.COMPLETED
+                session.status = VoiceSessionStatus.completed
+                return "The survey is completed. Thank you for your time. Goodbye!"
+            return _ask_next_question(db, session)
 
         confirmation = _build_confirmation(
             db, session, transcript or "", q.question_text, session.language
@@ -525,6 +554,9 @@ def _ask_next_question(db: Session, session: VoiceSession) -> str:
         clarification = for_call(db, session.call_session_id)
         if clarification:
             prompt = clarification.prompt
+
+    if _is_basic_survey(db, session):
+        return prompt
 
     try:
         messages = _conversation_history(db, session)

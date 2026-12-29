@@ -56,11 +56,12 @@ def _validated_value(question: Question, value: Any) -> Any:
     raise ValueError("Unsupported question response type")
 
 
-def _extract(question: Question, transcript: str) -> tuple[Any, float | None, str]:
+def extract_answer(question: Question, transcript: str) -> tuple[Any, float | None, str]:
     prompt = (
         "Extract only the answer to the configured survey question from the respondent transcript. "
         "Return one JSON object with keys value and confidence. Use a JSON string, integer, boolean, "
         "or null according to the required response type. Use null if the transcript does not answer it. "
+        "Use only information the respondent explicitly provided. Never infer gender from a name. "
         "Confidence must be between 0 and 1. Do not include markdown.\n"
         f"Question key: {question.question_key}\nQuestion: {question.question_text}\n"
         f"Response type: {question.response_type.value}\nValidation rules: {json.dumps(question.validation_rules)}\n"
@@ -105,6 +106,7 @@ def save_answer(
     *,
     confirmed: bool,
     source_transcript: str | None = None,
+    extraction: tuple[Any, float | None, str] | None = None,
 ) -> SurveyResponse | None:
     if voice_session.call_session_id is None:
         return None
@@ -132,7 +134,7 @@ def save_answer(
             existing.status = ResponseStatus.confirmed
         return existing
 
-    value, confidence, source = _extract(question, transcript)
+    value, confidence, source = extraction if extraction is not None else extract_answer(question, transcript)
     if existing:
         existing.raw_transcript = raw_transcript
         existing.extracted_value = {"value": value}
