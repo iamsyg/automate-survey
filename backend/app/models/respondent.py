@@ -19,7 +19,7 @@ class Respondent(Base):
         ForeignKey("surveys.id", ondelete="CASCADE"), nullable=False, index=True
     )
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    phone_number: Mapped[str] = mapped_column(String(30), nullable=False)
+    phone_number: Mapped[str | None] = mapped_column(String(30), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     preferred_language: Mapped[str] = mapped_column(String(10), nullable=False, default="en")
     status: Mapped[RespondentStatus] = mapped_column(

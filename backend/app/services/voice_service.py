@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.integrations.sarvam import (
     SarvamConfigurationError,
+    SarvamError,
     generate_response,
     speech_to_text,
     text_to_speech,
@@ -74,7 +75,7 @@ SYSTEM_PROMPT = (
 # ── Session creation ─────────────────────────────────────────────────────────
 
 def create_voice_session(
-    db: Session, survey_id: int, call_session_id: int | None = None
+    db: Session, survey_id: int, call_session_id: int | None = None, *, commit: bool = True
 ) -> VoiceSession:
     from app.services.clarification_service import for_call
     from app.models.questionnaire import Question, Questionnaire
@@ -97,7 +98,10 @@ def create_voice_session(
         status=VoiceSessionStatus.active,
     )
     db.add(session)
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     db.refresh(session)
     return session
 
@@ -116,6 +120,7 @@ def get_voice_session(db: Session, session_id: int) -> VoiceSession:
 
 def stop_voice_session(db: Session, session_id: int) -> VoiceSession:
     """Persist an operator-requested stop without changing completed sessions."""
+    db.execute(select(VoiceSession.id).where(VoiceSession.id == session_id).with_for_update()).scalar_one_or_none()
     session = get_voice_session(db, session_id)
     if session.status == VoiceSessionStatus.active:
         session.state = ConversationState.COMPLETED
@@ -129,7 +134,7 @@ def stop_voice_session(db: Session, session_id: int) -> VoiceSession:
         if session.call_session_id is not None:
             call = db.get(CallSession, session.call_session_id)
             if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
-                call.status = CallStatus.completed
+                call.status = CallStatus.stopped
                 call.completed_at = datetime.now(timezone.utc)
             from app.services.clarification_service import finish_for_call
             finish_for_call(db, session.call_session_id)
@@ -224,6 +229,17 @@ def process_turn(
     }
 
     try:
+        # Serialize turns for a session, including requests arriving over REST and WebSocket.
+        db.execute(select(VoiceSession.id).where(VoiceSession.id == session.id).with_for_update()).scalar_one()
+        db.refresh(session)
+        if session.status != VoiceSessionStatus.active:
+            return {**result, "state": session.state, "completed": session.state == ConversationState.COMPLETED,
+                    "error": "This voice session is no longer active."}
+        if session.call_session_id is not None:
+            call = db.get(CallSession, session.call_session_id)
+            if call and call.status == CallStatus.accepted:
+                call.status = CallStatus.in_progress
+                call.started_at = datetime.now(timezone.utc)
         # 1. Transcribe respondent audio (if provided)
         transcript = text_input
         if audio_bytes and not text_input:
@@ -277,26 +293,40 @@ def process_turn(
 
         if result["completed"] and session.call_session_id is not None:
             from app.services.clarification_service import finish_for_call
+            call = db.get(CallSession, session.call_session_id)
+            if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
+                call.status = CallStatus.stopped if session.status == VoiceSessionStatus.abandoned else CallStatus.completed
+                call.completed_at = datetime.now(timezone.utc)
             finish_for_call(db, session.call_session_id)
 
         # 4. Store agent message
         _add_message(db, session, MessageRole.agent, agent_text)
 
-        # 5. Convert agent text to speech
-        agent_audio = text_to_speech(agent_text, session.language)
-
         db.commit()
-
         result["agent_text"] = agent_text
-        result["agent_audio"] = agent_audio
+        # Preserve the turn if speech synthesis is unavailable.
+        try:
+            result["agent_audio"] = text_to_speech(agent_text, session.language)
+        except (SarvamConfigurationError, SarvamError):
+            result["agent_audio"] = None
 
     except SarvamConfigurationError as exc:
+        db.rollback()
         result["error"] = str(exc)
         session.status = VoiceSessionStatus.error
-        db.commit()
-    except Exception as exc:
-        result["error"] = f"Voice processing error: {exc}"
+    except Exception:
+        db.rollback()
+        result["error"] = "Voice processing failed. Please contact the survey operator."
         session.status = VoiceSessionStatus.error
+    if result["error"]:
+        if session.call_session_id is not None:
+            call = db.get(CallSession, session.call_session_id)
+            if call and call.status in {CallStatus.accepted, CallStatus.in_progress}:
+                call.status = CallStatus.failed
+                call.failure_reason = "Voice processing failed."
+                call.completed_at = datetime.now(timezone.utc)
+                from app.services.clarification_service import finish_for_call
+                finish_for_call(db, call.id)
         db.commit()
 
     return result

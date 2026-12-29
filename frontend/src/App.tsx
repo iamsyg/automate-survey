@@ -1,7 +1,6 @@
 import { Routes, Route } from "react-router-dom";
 import AppLayout from "./layouts/AppLayout";
 import Dashboard from "./pages/Dashboard";
-import Placeholder from "./pages/Placeholder";
 import SurveyList from "./pages/surveys/SurveyList";
 import SurveyCreate from "./pages/surveys/SurveyCreate";
 import SurveyEdit from "./pages/surveys/SurveyEdit";
@@ -12,6 +11,7 @@ import VoiceTest from "./pages/VoiceTest";
 import RespondentSession from "./pages/RespondentSession";
 import ReviewDashboard from "./pages/ReviewDashboard";
 import ReviewSurvey from "./pages/ReviewSurvey";
+import RespondentDirectory from "./pages/RespondentDirectory";
 
 export default function App() {
   return (
@@ -27,9 +27,9 @@ export default function App() {
         <Route path="/surveys/:id/edit" element={<SurveyEdit />} />
 
         {/* Future stages */}
-        <Route path="/respondents" element={<Placeholder />} />
+        <Route path="/respondents" element={<RespondentDirectory />} />
         <Route path="/calls" element={<Calls />} />
-        <Route path="/voice" element={<VoiceTest />} />
+        {import.meta.env.DEV && <Route path="/voice" element={<VoiceTest />} />}
         <Route path="/review" element={<ReviewDashboard />} />
         <Route path="/review/:surveyId" element={<ReviewSurvey />} />
       </Route>

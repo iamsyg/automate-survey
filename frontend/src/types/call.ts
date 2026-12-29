@@ -1,5 +1,5 @@
 export type CallType = "survey" | "follow_up";
-export type CallStatus = "scheduled" | "available" | "accepted" | "declined" | "in_progress" | "completed" | "failed" | "cancelled";
+export type CallStatus = "scheduled" | "available" | "accepted" | "declined" | "in_progress" | "completed" | "failed" | "cancelled" | "stopped";
 
 export interface CallSession {
   id: number;

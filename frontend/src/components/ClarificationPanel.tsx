@@ -3,7 +3,7 @@ import { clarificationService } from "../services/clarificationService";
 import type { Clarification } from "../types/clarification";
 import type { ReconciliationResult } from "../types/reconciliation";
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
+const USE_MOCK = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
 const buttonClass = "rounded border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-50 disabled:opacity-50";
 const primaryClass = "rounded bg-blue-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50";
 
@@ -156,7 +156,9 @@ export default function ClarificationPanel({ result }: { result: ReconciliationR
               {(item.status === "pending" || item.status === "completed") && <button type="button" className={buttonClass} disabled={busy || loading}
                 onClick={() => { setAction({ id: item.id, kind: "resolve" }); setError(null); setNote(""); }}>Resolve with note</button>}
               {["pending", "scheduled", "completed"].includes(item.status) && <button type="button" className={buttonClass}
-                disabled={busy || loading} onClick={() => void run(() => clarificationService.cancel(item.id), "Clarification cancelled.")}>Cancel request</button>}
+                disabled={busy || loading} onClick={() => {
+                  if (window.confirm("Cancel this clarification request?")) void run(() => clarificationService.cancel(item.id), "Clarification cancelled.");
+                }}>Cancel request</button>}
             </div>
             {action?.id === item.id && (
               <form className="space-y-2" onSubmit={(event) => {

@@ -28,7 +28,7 @@ def make_session(**kwargs):
     defaults = dict(
         id=1, survey_id=1, questionnaire_id=1, language="en-IN",
         state=ConversationState.INITIAL_GREETING,
-        current_question_index=0, status=VoiceSessionStatus.active,
+        current_question_index=0, status=VoiceSessionStatus.active, call_session_id=None,
         created_at=NOW, updated_at=NOW, messages=[],
     )
     defaults.update(kwargs)
@@ -179,7 +179,8 @@ def test_language_selection_turn(selection, language_code, label):
 
     assert session.language == language_code
     assert session.state == ConversationState.PURPOSE_AND_CONSENT
-    assert f"continue in {label}" in prompt
+    expected = {"English": "continue in English", "Hindi": "हिंदी में", "Hinglish": "Hinglish mein"}
+    assert expected[label] in prompt
 
 
 def test_hinglish_conversation_advances_through_consent_and_answer_confirmation():
@@ -189,7 +190,7 @@ def test_hinglish_conversation_advances_through_consent_and_answer_confirmation(
     session = make_session(state=ConversationState.LANGUAGE_SELECTION)
 
     language_prompt = _advance_state(db, session, "Hinglish please")
-    assert "continue in Hinglish" in language_prompt
+    assert "Hinglish mein" in language_prompt
     assert session.language == "en-IN"
 
     def ask_first_question(*_args):

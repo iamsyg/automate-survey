@@ -25,7 +25,7 @@ export default function RespondentSession() {
       if (voiceSessionLoaded.current) return;
       try {
         const next = await callService.invitation(token);
-        if (!mounted) return;
+        if (!mounted || voiceSessionLoaded.current) return;
         setInvitation((current) => {
           if (
             current &&
@@ -46,7 +46,7 @@ export default function RespondentSession() {
           loadingSession.current = true;
           try {
             const session = await voiceService.getSession(next.voice_session_id, token);
-            if (mounted) {
+            if (mounted && !voiceSessionLoaded.current) {
               voiceSessionLoaded.current = true;
               setVoiceSession(session);
             }
@@ -126,6 +126,7 @@ export default function RespondentSession() {
     {invitation?.status === "declined" && <p className="mt-5 rounded bg-gray-100 p-3 text-sm text-gray-700">You declined this session.</p>}
     {invitation?.status === "completed" && <p className="mt-5 rounded bg-gray-100 p-3 text-sm text-gray-700">This survey session is complete.</p>}
     {invitation?.status === "cancelled" && <p className="mt-5 rounded bg-gray-100 p-3 text-sm text-gray-700">This session was cancelled by the survey operator.</p>}
+    {invitation?.status === "stopped" && <p className="mt-5 rounded bg-gray-100 p-3 text-sm text-gray-700">This session was stopped before completion.</p>}
     {invitation?.status === "failed" && <p className="mt-5 rounded bg-red-50 p-3 text-sm text-red-800">This browser session could not be completed. Contact the survey operator.</p>}
     {typeof Notification !== "undefined" && invitation?.status === "scheduled" && !notificationsEnabled && <button type="button" onClick={enableNotifications} className="mt-4 text-sm text-blue-700 underline">Enable browser notifications</button>}
     <p className="mt-6 text-xs text-gray-500">Your microphone is used only after you accept. You can stop the session at any time.</p>

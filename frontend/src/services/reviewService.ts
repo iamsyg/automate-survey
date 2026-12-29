@@ -2,7 +2,7 @@ import api from "./api";
 import type { Page, ReviewAudit, ReviewDetail, ReviewStatus, ReviewSummary, ReviewUpdate } from "../types/review";
 import { mockReviewService } from "../fixtures/reviews";
 
-const useMock = import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
+const useMock = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
 
 const liveReviewService = {
   list(params: { status?: ReviewStatus; search?: string; page?: number; page_size?: number } = {}): Promise<Page<ReviewSummary>> {

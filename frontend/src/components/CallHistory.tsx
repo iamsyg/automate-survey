@@ -18,6 +18,7 @@ export default function CallHistory({ filters, compact = false }: { filters: Fil
   useEffect(() => { load(); }, [load]);
 
   async function cancel(id: number) {
+    if (!window.confirm("Cancel this scheduled browser session?")) return;
     try { await callService.cancel(id); load(false); }
     catch { setError("This call could not be cancelled. It may already have started."); }
   }

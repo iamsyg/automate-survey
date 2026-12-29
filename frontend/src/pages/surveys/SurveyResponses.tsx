@@ -6,7 +6,7 @@ import ResponseCard from "../../components/ResponseCard";
 import { mockResponsesFixture } from "../../fixtures/responses";
 
 // Set to true to develop against fixtures without a backend
-const USE_MOCK = import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
+const USE_MOCK = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
 
 type FilterStatus = "all" | ResponseStatus;
 

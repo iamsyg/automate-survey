@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { surveyService } from "../../services/surveyService";
 import type { Survey } from "../../types/survey";
 import StatusBadge from "../../components/StatusBadge";
@@ -17,7 +17,15 @@ export default function SurveyDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("details");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const tabs: Tab[] = ["details", "respondents", "responses", "reconciliation"];
+  const tab: Tab = tabs.includes(requestedTab as Tab) ? requestedTab as Tab : "details";
+  function setTab(next: Tab) {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", next);
+    setSearchParams(params, { replace: true });
+  }
 
   useEffect(() => {
     if (!id) return;
@@ -52,7 +60,7 @@ export default function SurveyDetail() {
         </p>
       )}
       {/* Header */}
-      <div className="flex items-center justify-between mb-5">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <Link to="/surveys" className="text-xs text-gray-400 hover:text-gray-600">← Surveys</Link>
           <h2 className="text-xl font-semibold mt-1">{survey.name}</h2>
@@ -74,8 +82,8 @@ export default function SurveyDetail() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-gray-200 mb-5">
-        {(["details", "respondents", "responses", "reconciliation"] as Tab[]).map((t) => (
+      <div className="mb-5 flex overflow-x-auto border-b border-gray-200">
+        {tabs.map((t) => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-4 py-2 text-sm font-medium capitalize border-b-2 -mb-px transition-colors ${
               tab === t

@@ -1,4 +1,6 @@
 from contextlib import asynccontextmanager
+import logging
+import re
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
@@ -25,6 +27,20 @@ from app.api.clarifications import router as clarifications_router
 from app.api.reviews import router as reviews_router
 from app.core.database import get_session_local
 from app.services.call_service import process_due_browser_sessions
+
+
+class InvitationLogFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        message = re.sub(r"([?&]invite_token=)[^&\s]+", r"\1[redacted]", message)
+        message = re.sub(r"(/api/browser-sessions/)[^/?\s]+", r"\1[redacted]", message)
+        record.msg, record.args = message, ()
+        return True
+
+
+# Invitation URLs are bearer credentials. Keep them out of server logs.
+logging.getLogger("uvicorn.access").disabled = True
+logging.getLogger("uvicorn.error").addFilter(InvitationLogFilter())
 
 
 @asynccontextmanager

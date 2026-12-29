@@ -5,7 +5,7 @@ import type { ReconciliationResult, ReconciliationStatus } from "../../types/rec
 import ReconciliationCard from "../../components/ReconciliationCard";
 import { mockReconciliationFixture } from "../../fixtures/reconciliation";
 
-const USE_MOCK = import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
+const USE_MOCK = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK_RESPONSES === "true";
 
 type FilterStatus = "all" | ReconciliationStatus;
 

@@ -58,23 +58,18 @@ def accept_invitation(token: str, db: Session = Depends(get_db)):
     call = call_service.get_by_invite_token(db, token, lock=True)
     if call.status != CallStatus.available:
         raise HTTPException(status_code=409, detail="This browser session is not available to accept.")
+    call_service.require_active_target(db, call.respondent_id, call.respondent_group_id)
 
-    call.status = CallStatus.accepted
-    db.commit()
     try:
-        session = voice_service.create_voice_session(db, call.survey_id, call_session_id=call.id)
+        call.status = CallStatus.accepted
+        session = voice_service.create_voice_session(db, call.survey_id, call_session_id=call.id, commit=False)
         greeting = voice_service.get_initial_agent_text(session)
         db.add(ConversationMessage(session_id=session.id, role=MessageRole.agent, content=greeting))
         db.commit()
         return {"session_id": session.id}
     except Exception:
-        call.status = CallStatus.failed
-        call.failure_reason = "Could not create the browser voice session."
-        call.completed_at = datetime.now(timezone.utc)
-        from app.services.clarification_service import cancel_for_call
-        cancel_for_call(db, call.id, "Could not create the follow-up voice session.")
-        db.commit()
-        raise
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Could not create the browser voice session.") from None
 
 
 @router.post("/{token}/decline", status_code=status.HTTP_204_NO_CONTENT)
