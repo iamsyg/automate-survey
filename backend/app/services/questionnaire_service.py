@@ -11,50 +11,38 @@ from app.models.questionnaire import (
 from app.models.survey import Survey
 
 
-DEFAULT_QUESTIONNAIRE_NAME = "General Demo Questionnaire"
+DEFAULT_QUESTIONNAIRE_NAME = "Basic respondent survey"
 DEFAULT_QUESTIONNAIRE_DESCRIPTION = (
-    "A fixed, general-purpose questionnaire used to preview supported question types. "
-    "The question definitions can be changed in the backend demo configuration."
+    "Collects the respondent's name, age and self-described gender."
 )
 
 DEFAULT_QUESTIONNAIRE_QUESTIONS = [
     {
-        "question_key": "survey_topic",
-        "question_text": "What is the primary topic of this survey?",
+        "question_key": "respondent_name",
+        "question_text": "What's your name?",
         "response_type": QuestionResponseType.text,
-        "applicable_to": QuestionApplicableTo.survey,
+        "applicable_to": QuestionApplicableTo.respondent,
         "required": True,
-        "validation_rules": {"min_length": 1, "max_length": 500},
+        "validation_rules": {"min_length": 1, "max_length": 100},
         "display_order": 1,
     },
     {
         "question_key": "respondent_age",
-        "question_text": "What is your age in years?",
+        "question_text": "What's your age?",
         "response_type": QuestionResponseType.integer,
         "applicable_to": QuestionApplicableTo.respondent,
-        "required": False,
+        "required": True,
         "validation_rules": {"min": 0, "max": 120},
         "display_order": 2,
     },
     {
-        "question_key": "consent_to_participate",
-        "question_text": "Do you agree to participate in this survey?",
-        "response_type": QuestionResponseType.boolean,
+        "question_key": "respondent_gender",
+        "question_text": "What's your gender?",
+        "response_type": QuestionResponseType.text,
         "applicable_to": QuestionApplicableTo.respondent,
         "required": True,
-        "validation_rules": {},
+        "validation_rules": {"min_length": 1, "max_length": 100},
         "display_order": 3,
-    },
-    {
-        "question_key": "contact_preference",
-        "question_text": "How would you prefer to be contacted?",
-        "response_type": QuestionResponseType.choice,
-        "applicable_to": QuestionApplicableTo.respondent,
-        "required": False,
-        "validation_rules": {
-            "choices": ["Phone call", "Text message", "Email", "No preference"]
-        },
-        "display_order": 4,
     },
 ]
 
@@ -101,7 +89,7 @@ def get_survey_questionnaire(db: Session, survey_id: int) -> Questionnaire:
     questionnaire = db.execute(
         select(Questionnaire)
         .where(Questionnaire.survey_id == survey_id)
-        .order_by(Questionnaire.id)
+        .order_by((Questionnaire.name == DEFAULT_QUESTIONNAIRE_NAME).desc(), Questionnaire.id)
         .limit(1)
         .options(selectinload(Questionnaire.questions))
     ).scalar_one_or_none()
