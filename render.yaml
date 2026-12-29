@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: automate-survey-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: automate-survey-db
+          property: connectionString
+      - key: FRONTEND_ORIGIN
+        sync: false   # set manually in Render dashboard to your Vercel URL
+      - key: SARVAM_API_KEY
+        sync: false   # set manually in Render dashboard
+    healthCheckPath: /api/health
+
+databases:
+  - name: automate-survey-db
+    plan: free
+    databaseName: survey_db
+    user: survey_user
