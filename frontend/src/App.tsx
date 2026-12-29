@@ -10,6 +10,8 @@ import QuestionnairePreview from "./pages/surveys/QuestionnairePreview";
 import Calls from "./pages/Calls";
 import VoiceTest from "./pages/VoiceTest";
 import RespondentSession from "./pages/RespondentSession";
+import ReviewDashboard from "./pages/ReviewDashboard";
+import ReviewSurvey from "./pages/ReviewSurvey";
 
 export default function App() {
   return (
@@ -28,7 +30,8 @@ export default function App() {
         <Route path="/respondents" element={<Placeholder />} />
         <Route path="/calls" element={<Calls />} />
         <Route path="/voice" element={<VoiceTest />} />
-        <Route path="/review" element={<Placeholder />} />
+        <Route path="/review" element={<ReviewDashboard />} />
+        <Route path="/review/:surveyId" element={<ReviewSurvey />} />
       </Route>
       <Route path="/respond/:token" element={<RespondentSession />} />
     </Routes>
