@@ -15,6 +15,7 @@ from app.core.errors import (
     unhandled_exception_handler,
 )
 from app.api.health import router as health_router
+from app.api.dashboard import router as dashboard_router
 from app.api.surveys import router as surveys_router
 from app.api.respondents import router as respondents_router
 from app.api.questionnaires import router as questionnaires_router
@@ -90,6 +91,7 @@ app.add_exception_handler(Exception, unhandled_exception_handler)
 
 # Routers
 app.include_router(health_router)
+app.include_router(dashboard_router)
 app.include_router(surveys_router)
 app.include_router(respondents_router)
 app.include_router(questionnaires_router)
